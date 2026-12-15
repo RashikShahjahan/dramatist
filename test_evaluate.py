@@ -100,6 +100,21 @@ class TestBenchmark(unittest.TestCase):
 
 
 class TestHarness(unittest.IsolatedAsyncioTestCase):
+    async def test_no_judge(self):
+        target, partner = AsyncMock(), AsyncMock()
+        target.reply.return_value = ("Hello.", None, {})
+        partner.complete.return_value = "Hi."
+        case = bench.draw(1, 42, ["A"])[0]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "test.json"
+            args = path, case, 1, 42, target, partner, None
+            record = await evaluate.conversation(*args)
+            self.assertNotIn("scores", record)
+            self.assertEqual(json.loads(path.read_text()), record)
+            self.assertEqual(await evaluate.conversation(*args), record)
+            partner.complete.assert_awaited_once()
+            target.reply.assert_awaited_once()
+
     async def test_history_single_judge_and_resume(self):
         requests = []
         annotations = [score(1), score(2, True)]

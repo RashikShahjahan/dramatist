@@ -13,6 +13,7 @@ import httpx2 as httpx
 import zero_benchmark as bench
 
 ROUTER = "https://openrouter.ai/api/v1"
+QWEN = "qwen/qwen3.6-27b"
 
 
 def save(path, value):
@@ -96,6 +97,8 @@ async def conversation(path, case, turns, seed, target, partner, judge):
         record["generation"].append(stats)
         save(path, record)
     del state
+    if judge is None:
+        return record
     if "scores" not in record:
         record["scores"] = await judge.complete(
             [
@@ -115,7 +118,7 @@ async def run(args, cases):
 
     async with httpx.AsyncClient(timeout=180) as client:
         partner = Endpoint(client, args.partner_url, args.partner, "partner")
-        judge = Endpoint(client, args.judge_url, args.judge, "judge")
+        judge = Endpoint(client, args.judge_url, args.judge, "judge") if args.judge else None
         target = OlmicroChat(
             args.model,
             None if args.no_prompt else bench.SYSTEM,
@@ -135,7 +138,7 @@ async def run(args, cases):
                     path, case, args.turns, args.seed, target, partner, judge
                 )
                 done += 1
-                print(f"{done}/{len(cases)} judged ({case['scenario']}, {path.name})", flush=True)
+                print(f"{done}/{len(cases)} complete ({case['scenario']}, {path.name})", flush=True)
                 return result
 
         try:
@@ -160,8 +163,16 @@ def main():
     parser.add_argument("--temperature", type=float, default=0.7)
     parser.add_argument("--presence-penalty", type=float, default=1.5)
     parser.add_argument("--concurrency", type=int, default=8)
-    parser.add_argument("--partner", default="qwen/qwen3.6-27b")
-    parser.add_argument("--judge", default="anthropic/claude-opus-4.8")
+    parser.add_argument("--partner", default=QWEN)
+    scoring = parser.add_mutually_exclusive_group()
+    scoring.add_argument("--judge", default=QWEN)
+    scoring.add_argument(
+        "--no-judge",
+        dest="judge",
+        action="store_const",
+        const=None,
+        help="Save transcripts without calling a judge",
+    )
     for role in ("partner", "judge"):
         parser.add_argument(f"--{role}-url", default=ROUTER, help="Chat API base URL including /v1")
     parser.add_argument("--plan-only", action="store_true", help="Save cases without model calls")
@@ -190,7 +201,7 @@ def main():
         "settings": settings,
         "system": None if args.no_prompt else bench.SYSTEM,
         "partner_prompt": bench.PARTNER,
-        "rubric": bench.RUBRIC,
+        "rubric": bench.RUBRIC if args.judge else None,
         "cases": cases,
     }
     manifest = args.output / "plan.json"
@@ -206,6 +217,9 @@ def main():
     if args.plan_only:
         return
     results = asyncio.run(run(args, cases))
+    if not args.judge:
+        print(f"Saved {len(results)} unscored transcripts in {args.output}")
+        return
     report = bench.summarize(results)
     save(args.output / "summary.json", report)
     print(json.dumps(report["overall"], indent=2))

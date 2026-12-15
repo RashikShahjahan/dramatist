@@ -45,10 +45,12 @@ python evaluate.py --resume
 ```
 
 The full run requests **4,000 partner messages and 250 transcript judgments**
-before retries. These are billable by default. OpenRouter routes the
-conversation history to [Qwen3.6-27B](https://openrouter.ai/qwen/qwen3.6-27b)
-and each complete transcript with the reference and rubric to
-[Claude Opus 4.8](https://openrouter.ai/anthropic/claude-opus-4.8).
+before retries. These are billable by default. Both roles use
+[Qwen3.6-27B](https://openrouter.ai/qwen/qwen3.6-27b) through OpenRouter.
+Each judgment uses a separate request with the transcript, character
+reference and rubric. This changes the judge from the published evaluation.
+Use `--no-judge` to save transcripts only and skip all judge calls and
+the scored summary. Partner calls still apply.
 Use `--partner-url`, `--partner`, `--judge-url` and `--judge` for other
 chat-completions servers and model IDs. Include `/v1` in the base URLs.
 Custom servers use optional `PARTNER_API_KEY` and `JUDGE_API_KEY` environment
