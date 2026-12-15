@@ -42,5 +42,4 @@ Use the same arguments with `--resume` to continue a preview.
 
 See the [package layout](docs/architecture.md). Run `python -m unittest -v`
 on a Mac with Metal. The tests run offline. `python -m dramatist` also works
-from the checkout with dependencies installed. Existing root scripts remain
-available for older commands.
+from the checkout with dependencies installed.

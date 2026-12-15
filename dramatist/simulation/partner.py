@@ -22,8 +22,6 @@ class Profile:
 
 
 DEFAULT = Profile()
-BARE_START = DEFAULT.bare_start
-START = DEFAULT.start
 
 
 def training_pool(path=None, seed=60704, eval_seed=42, profile=DEFAULT):

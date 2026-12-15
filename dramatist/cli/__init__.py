@@ -17,6 +17,24 @@ def main():
         from dramatist.common.profiles import ROOT
 
         return subprocess.call(
-            ["uv", "run", "--python", "3.12", str(ROOT / "verify_olmicro.py"), *sys.argv[1:]]
+            [
+                "uv",
+                "run",
+                "--no-project",
+                "--python",
+                "3.12",
+                "--with",
+                "mlx==0.32.5",
+                "--with",
+                "mlx-lm==0.32.2",
+                "--with",
+                "torch==2.11.0",
+                "--with",
+                "transformers==5.15.1",
+                "-m",
+                "dramatist.cli.verify",
+                *sys.argv[1:],
+            ],
+            cwd=ROOT,
         )
     return import_module(f"dramatist.cli.{command}").main()

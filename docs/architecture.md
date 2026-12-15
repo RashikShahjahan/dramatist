@@ -1,8 +1,7 @@
 # Package layout
 
-The CLI in `dramatist/cli/` loads only the requested command. The root scripts
-forward existing commands to the same implementations. The verifier uses
-a separate uv environment so training does not need PyTorch.
+The CLI in `dramatist/cli/` loads only the requested command. The verifier
+uses a separate uv environment so training does not need PyTorch.
 
 | Package under `dramatist/` | Responsibility |
 | --- | --- |

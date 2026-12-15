@@ -187,7 +187,7 @@ class TestSimulator(unittest.TestCase):
                 )
             )
             argv = [
-                "simulator.py",
+                "dramatist simulate",
                 "--keywords-only",
                 "--config",
                 str(config),

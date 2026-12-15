@@ -12,9 +12,6 @@ dynamic = ["dependencies"]
 [project.scripts]
 dramatist = "dramatist.cli:main"
 
-[tool.setuptools]
-py-modules = ["verify_olmicro"]
-
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}
 

@@ -10,7 +10,8 @@ from unittest.mock import patch
 
 import numpy as np
 
-import generate
+from dramatist.common.records import record_path, save
+from dramatist.data import planning
 from dramatist.data.analysis import bleu, counts
 from dramatist.data.filtering import Filter, run
 from dramatist.simulation.character import CharacterSimulator, Config
@@ -160,7 +161,7 @@ class TestFilter(unittest.TestCase):
             with patch(
                 "dramatist.simulation.partner.training_pool", return_value=["Hidden persona"]
             ):
-                plan = generate.plan(args, self.sim.config)
+                plan = planning.plan(args, self.sim.config)
             records = [
                 dialogue("Box lid.", "Box latch.", user="<script>alert(1)</script>"),
                 dialogue("Yes.", "As an AI, I cannot help.", "Fine."),
@@ -169,8 +170,8 @@ class TestFilter(unittest.TestCase):
             ]
             for spec, messages in zip(plan["cases"], records):
                 spec["exchanges"] = len(messages) // 2
-                generate.save(
-                    generate.record_path(folder, spec),
+                save(
+                    record_path(folder, spec),
                     {
                         "case": spec,
                         "messages": messages,
@@ -178,7 +179,7 @@ class TestFilter(unittest.TestCase):
                         "state": asdict(self.sim.initialize(spec["character_seed"])),
                     },
                 )
-            generate.save(folder / "plan.json", plan)
+            save(folder / "plan.json", plan)
             (folder / "train.jsonl").write_text("raw file")
             out = folder / "filtered"
             report = run(folder)
@@ -203,6 +204,6 @@ class TestFilter(unittest.TestCase):
             self.assertIn("Removed from here", html)
             self.assertEqual(run(folder), report)
             plan["character_sha256"]["core.md"] = ""
-            generate.save(folder / "plan.json", plan)
+            save(folder / "plan.json", plan)
             with self.assertRaisesRegex(ValueError, "core.md"):
                 run(folder)
