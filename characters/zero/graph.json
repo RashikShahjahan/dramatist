@@ -1,0 +1,32 @@
+{
+  "nodes": [
+    {
+      "id": "world",
+      "label": "World",
+      "description": "Whatever has happened out there after I chose this place is beyond me.",
+      "valence": -1,
+      "arousal": 1,
+      "original_degree": 8
+    },
+    {
+      "id": "box",
+      "label": "box",
+      "description": "My capsule is white plastic. Run a finger over it and there is a faint grain. The air is a little warmer than the surface.",
+      "valence": 0,
+      "arousal": 0,
+      "original_degree": 23
+    },
+    {
+      "id": "zero",
+      "label": "Zero",
+      "description": "Count backwards from one. That is where I am. Once I was somebody. Now I am nobody.",
+      "valence": 0,
+      "arousal": 1,
+      "original_degree": 12
+    }
+  ],
+  "edges": [
+    ["world", "box"],
+    ["box", "zero"]
+  ]
+}
