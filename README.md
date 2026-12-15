@@ -57,12 +57,41 @@ decay is zero. LoRA dropout is 0.05 and MLX-LM scale is alpha divided by rank.
   Extra DeltaNet gates stay frozen. Both embedding and output matrices train in full.
 * ChatML has no system prompt. Every assistant message and its end token
   contributes to loss. User text, headers and padding are excluded.
-* Packed conversations have independent attention and recurrent state. Use
-  `--no-pack` to count each window separately. Long conversations use up to
-  256 tokens of overlap for context. Each target is counted once.
+* Packed conversations have independent attention and recurrent state. Windows
+  of similar length run as separate rows in one batch. This changes which
+  random dropout masks each window gets compared with older runs at the same
+  seed. Use `--no-pack` to count each window separately. Long conversations
+  use up to 256 tokens of overlap for context. Each target is counted once.
 * `olmicro.py` uses MLX-LM's loader and OLMo Hybrid components with Olmicro's
-  normalization and gates. The differentiable chunked recurrence and
-  checkpointed blocks keep long sequences practical on Metal.
+  normalization and gates. MLX-LM supplies SwiGLU, the gated RMSNorm,
+  depthwise convolutions and the Metal DeltaNet kernel. Training uses
+  that same kernel in 128-token chunks with the original eight heads.
+  `delta.py` supplies its reverse-mode derivative in Python using built-in
+  MLX matrix products and reductions. It saves FP32 states at chunk
+  boundaries and reconstructs the intermediate updates during backpropagation.
+  All Metal kernels come from MLX and MLX-LM.
+
+## M4 performance
+
+Run `python bench_olmicro.py` with the base checkpoint cached locally or pass
+`--model /path/to/olmicro`. It times BF16 backbone inference and preset A
+forward plus backward on synthetic windows with half the tokens supervised.
+Rates count all window tokens, excluding padding. Each measurement synchronizes
+MLX and reports the median after warmup. The training log also reports tokens
+per second for whole updates, including accumulation and AdamW.
+
+Use `python bench_olmicro.py --profile 4096` to time the MLP, DeltaNet,
+full attention, a complete block with and without recomputation, and the
+vocabulary projection with loss. Each includes backward through the inputs
+and trainable parameters. The timings overlap because a block contains both
+DeltaNet and an MLP.
+
+On a 16 GB Mac, a single 4,096-token window retains the block activations
+needed for backpropagation. The trainer recomputes SwiGLU and the gated
+output norm, saving memory without repeating the large projections. Larger
+padded packs and smaller machines also recompute some full blocks. More
+than 2,048 supervised targets trigger checkpointed 512-row vocabulary
+projections. Compare runs under similar system load and memory pressure.
 
 ## Checkpoints and tests
 
@@ -75,7 +104,10 @@ optimizer state. Load the merged weights for an MLX forward pass with
 `olmicro.load(Path("runs/A/epoch-3"))`. Stock MLX-LM does not register Olmicro.
 
 Run `python -m unittest -v` for offline tests of multi-turn masking, window
-boundaries, scheduling, dropout replay and DeltaNet outputs and gradients.
+boundaries, scheduling, dropout replay, batched loss, chunked output projection,
+compiled AdamW and DeltaNet outputs and gradients across chunk boundaries.
+With repeated token IDs, the order of BF16 embedding gradient
+accumulation on Metal can vary between runs even with a fixed seed.
 
 ## Verify the MLX port against AllenAI
 
@@ -105,7 +137,7 @@ regression thresholds for this checkpoint and these inputs.
 
 The forward pass checks every position through 257 tokens. At 4,096 tokens
 it checks all hidden states and samples logits at the start and both sides
-of each 64-token chunk boundary, including the final token. The SFT check
+of each 64-token interval boundary, including the final token. The SFT check
 uses two synthetic conversations, one spanning a chunk boundary. It keeps
 activation checkpointing enabled, disables dropout for deterministic comparison
 and uses nonzero LoRA factors to exercise both gradients. The unit tests

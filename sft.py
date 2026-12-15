@@ -5,6 +5,7 @@ import json
 import math
 import random
 import shutil
+import time
 from pathlib import Path
 
 import mlx.core as mx
@@ -135,28 +136,68 @@ def adapt(model, preset):
     )
 
 
-def pack_loss(model, pack):
-    # Each segment starts with empty attention and DeltaNet states. Only the
-    # selected hidden states enter the expensive 100k-way vocabulary projection.
-    hidden, labels = [], []
-    for ids, pos in pack:
-        x = mx.array(ids[:-1])
+def _groups(pack):
+    """Batch similarly sized windows, bounding extra right padding to 12.5%."""
+    group = []
+    limit = length = 0
+    for window in sorted(pack, key=lambda w: len(w[0])):
         # Short Metal vector attention has no backward pass.
-        x = mx.pad(x, (0, max(0, 64 - x.size)))
-        hidden.append(model.model(x[None])[0, mx.array(pos)])
-        labels.append(mx.array(ids[pos + 1]))
-    hidden, labels = mx.concatenate(hidden), mx.concatenate(labels)
+        size = max(64, len(window[0]) - 1)
+        if group and (size > limit or (len(group) + 1) * size > 4096):
+            yield length, group
+            group = []
+        if not group:
+            limit = size + size // 8
+        length = size
+        group.append(window)
+    if group:
+        yield length, group
 
-    def chunk_loss(h, y):
-        def cross_entropy(states):
-            logits = model.lm_head(states).astype(mx.float32)
-            return nn.losses.cross_entropy(logits, y, reduction="sum")
 
-        return checkpoint(model.lm_head, cross_entropy)(h)
+def pack_loss(model, pack):
+    # Each row has independent causal attention, convolution and delta state.
+    # Gather targets before projecting to the 100k-way vocabulary.
+    hidden, labels = [], []
+    groups = list(_groups(pack))
+    padded = sum(len(group) * length for length, group in groups)
+    # Retain the last blocks (first to be released during backprop). Budget
+    # across the whole pack, including padding, not each group independently.
+    keep = 0
+    if model.training and model.lm_head.weight.dtype == mx.bfloat16:
+        budget = 4096 if mx.device_info()["memory_size"] >= 16 * 2**30 else 128
+        keep = min(len(model.layers), budget * len(model.layers) // padded)
+    for length, group in groups:
+        x = np.zeros((len(group), length), dtype=np.int32)
+        indices = []
+        for row, (ids, pos) in enumerate(group):
+            x[row, : len(ids) - 1] = ids[:-1]
+            indices.append(pos + row * length)
+            labels.append(ids[pos + 1])
+        h = model.model(mx.array(x), keep_layers=keep)
+        hidden.append(h.reshape(-1, h.shape[-1])[mx.array(np.concatenate(indices))])
+    hidden, labels = mx.concatenate(hidden), mx.array(np.concatenate(labels))
 
-    # Bound peak logit memory even when nearly all tokens are supervised.
+    def cross_entropy(states, targets):
+        logits = model.lm_head(states)
+        if mx.default_device() == mx.gpu:
+            # Fused reduction returns FP32 even for BF16 logits.
+            return mx.fast.cross_entropy(logits, targets).sum()
+        return nn.losses.cross_entropy(logits.astype(mx.float32), targets, reduction="sum")
+
+    # Keep up to ~400 MiB of BF16 logits. Recompute larger projections in
+    # bounded chunks to avoid materializing the entire vocabulary at once.
+    if len(labels) <= 2048:
+        return cross_entropy(hidden, labels)
+
+    def chunk_loss(states, targets):
+        # Checkpoint differentiates all positional inputs. Capture integer
+        # targets so only the head weights and hidden states get gradients.
+        if model.training:
+            return checkpoint(model.lm_head, lambda x: cross_entropy(x, targets))(states)
+        return cross_entropy(states, targets)
+
     return sum(
-        chunk_loss(hidden[i : i + 256], labels[i : i + 256]) for i in range(0, len(labels), 256)
+        chunk_loss(hidden[i : i + 512], labels[i : i + 512]) for i in range(0, len(labels), 512)
     )
 
 
@@ -206,7 +247,30 @@ def export(model, source, dest, metadata):
     print(f"Saved merged model to {dest}", flush=True)
 
 
+def make_update(master):
+    """Fuse normalization, AdamW and casting while keeping the moments in FP32."""
+    adapter_opt, dense_opt = [
+        optim.AdamW(0.0, weight_decay=0.0, bias_correction=True) for _ in range(2)
+    ]
+    optimizer = optim.MultiOptimizer(
+        [adapter_opt, dense_opt], [lambda name, _: name.endswith(("lora_a", "lora_b"))]
+    )
+    optimizer.init(master)
+    state = optimizer.state
+
+    def update(weights, grads, tokens, adapter_lr, dense_lr):
+        adapter_opt.learning_rate = adapter_lr
+        dense_opt.learning_rate = dense_lr
+        grads = tree_map(lambda g: g / tokens, grads)
+        weights = optimizer.apply_gradients(grads, weights)
+        return weights, tree_map(lambda p: p.astype(mx.bfloat16), weights)
+
+    return mx.compile(update, inputs=state, outputs=state), state
+
+
 def train(args, source, packs, valid):
+    # Avoid holding on to large freed buffers between variable-length packs.
+    mx.set_cache_limit(512 * 2**20)
     mx.random.seed(args.seed)
     rng = random.Random(args.seed)
     model = olmicro.load(source)
@@ -214,12 +278,7 @@ def train(args, source, packs, valid):
     rank, alpha, peak = PRESETS[args.preset]
     # Keep FP32 master weights and Adam moments so small BF16 updates accumulate.
     master = tree_map(lambda p: p.astype(mx.float32), model.trainable_parameters())
-    adapter_opt, dense_opt = [
-        optim.AdamW(0.0, weight_decay=0.0, bias_correction=True) for _ in range(2)
-    ]
-    optimizer = optim.MultiOptimizer(
-        [adapter_opt, dense_opt], [lambda name, _: name.endswith(("lora_a", "lora_b"))]
-    )
+    update, state = make_update(master)
     loss_grad = nn.value_and_grad(model, pack_loss)
     total = args.epochs * math.ceil(len(packs) / args.batch_size)
     if args.max_steps:
@@ -229,6 +288,7 @@ def train(args, source, packs, valid):
         rng.shuffle(packs)
         model.train()
         for start in range(0, len(packs), args.batch_size):
+            started = time.perf_counter()
             batch = packs[start : start + args.batch_size]
             tokens = sum(len(pos) for pack in batch for _, pos in pack)
             grads, loss = None, 0.0
@@ -247,16 +307,17 @@ def train(args, source, packs, valid):
                 raise FloatingPointError(f"Nonfinite loss or gradients at step {step + 1}")
             step += 1
             scale = lr_factor(step, total)
-            adapter_opt.learning_rate = peak * scale
-            dense_opt.learning_rate = 5e-5 * scale
-            grads = tree_map(lambda g, n=tokens: g / n, grads)
-            master = optimizer.apply_gradients(grads, master)
-            model.update(tree_map(lambda p: p.astype(mx.bfloat16), master))
-            mx.eval(model.trainable_parameters(), master, optimizer.state)
+            master, weights = update(
+                master, grads, mx.array(tokens), mx.array(peak * scale), mx.array(5e-5 * scale)
+            )
+            model.update(weights)
+            mx.eval(weights, master, state)
             del grads
+            processed = sum(len(ids) for pack in batch for ids, _ in pack)
+            rate = processed / (time.perf_counter() - started)
             print(
                 f"epoch {epoch} step {step}/{total} loss {mean:.4f} targets {tokens} "
-                f"LoRA lr {peak * scale:.3g} peak {mx.get_peak_memory() / 1e9:.2f} GB",
+                f"LoRA lr {peak * scale:.3g} {rate:.0f} tokens/s peak {mx.get_peak_memory() / 1e9:.2f} GB",
                 flush=True,
             )
             if step == total:
@@ -265,7 +326,7 @@ def train(args, source, packs, valid):
         model.eval()
         val_loss = None
         if valid:
-            val_loss = sum(pack_loss(model, [w]).item() for w in valid) / sum(
+            val_loss = sum(pack_loss(model, group).item() for _, group in _groups(valid)) / sum(
                 len(w[1]) for w in valid
             )
             print(f"validation loss {val_loss:.4f}")

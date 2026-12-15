@@ -11,8 +11,11 @@ import mlx.core as mx
 from mlx import nn
 from mlx.nn.utils import checkpoint
 from mlx_lm.models import olmo_hybrid as hybrid
-from mlx_lm.models.gated_delta import normalize_qk
+from mlx_lm.models.activations import swiglu
+from mlx_lm.models.gated_delta import gated_delta_kernel, normalize_qk
 from mlx_lm.utils import load_model
+
+from delta import chunk_delta
 
 
 @dataclass
@@ -37,65 +40,10 @@ class ModelArgs(hybrid.ModelArgs):
             raise ValueError("Expected the untied NoPE Olmicro architecture")
 
 
-def _solve_lower(lower):
-    """Invert I-L for a strictly lower triangular L, batching diagonal blocks."""
-    n = lower.shape[-1]
-    if n == 2:
-        return mx.eye(n) + lower
-    # Block substitution avoids large cancelling powers of L on repeated text.
-    mid = n // 2
-    diag = mx.concatenate([lower[..., :mid, :mid], lower[..., mid:, mid:]], axis=-3)
-    a, d = mx.split(_solve_lower(diag), 2, axis=-3)
-    c = d @ lower[..., mid:, :mid] @ a
-    return mx.concatenate(
-        [
-            mx.concatenate([a, mx.zeros_like(a)], axis=-1),
-            mx.concatenate([c, d], axis=-1),
-        ],
-        axis=-2,
-    )
-
-
-def chunk_delta(q, k, v, log_decay, beta):
-    """Differentiable gated delta rule on normalized, scaled Q/K.
-
-    Propagate one FP32 state per 64 tokens instead of retaining a state per
-    token for backprop. Inputs are [batch, time, heads, dim] or [B,T,H].
-    """
-    batch, length, heads, dim = q.shape
-    size = 64
-    count = (length + size - 1) // size
-
-    def chunks(x):
-        x = x.astype(mx.float32).reshape(batch, length, heads, -1)
-        x = mx.pad(x, [(0, 0), (0, count * size - length), (0, 0), (0, 0)])
-        return x.swapaxes(1, 2).reshape(batch, heads, count, size, -1)
-
-    dtype = q.dtype
-    q, k, v, g, beta = map(chunks, (q, k, v, log_decay, beta))
-    g = mx.cumsum(g, axis=-2)
-    # Mask *before* exponentiation to avoid overflow above the diagonal.
-    diff = g - g.swapaxes(-1, -2)
-    decay = mx.tril(mx.exp(mx.tril(diff)))
-    kt = k.swapaxes(-1, -2)
-    lower = -mx.tril(((beta * k) @ kt) * decay, k=-1)
-    inverse = _solve_lower(lower)
-
-    prefix = mx.exp(g)
-    values = inverse @ (beta * v)
-    keys = inverse @ (beta * k * prefix)
-    attention = (q @ kt) * decay
-    query = q * prefix
-    tail = g[..., -1:, :]
-    write = (k * mx.exp(tail - g)).swapaxes(-1, -2)
-    carry = mx.exp(tail)
-    state = mx.zeros((batch, heads, dim, v.shape[-1]))
-    outputs = []
-    for i in range(count):
-        update = values[:, :, i] - keys[:, :, i] @ state
-        outputs.append(query[:, :, i] @ state + attention[:, :, i] @ update)
-        state = carry[:, :, i] * state + write[:, :, i] @ update
-    return mx.concatenate(outputs, axis=2)[:, :, :length].swapaxes(1, 2).astype(dtype)
+class MLP(hybrid.MLP):
+    def __call__(self, x):
+        activation = mx.checkpoint(swiglu) if self.training else swiglu
+        return self.down_proj(activation(self.gate_proj(x), self.up_proj(x)))
 
 
 class DeltaNet(hybrid.GatedDeltaNet):
@@ -114,9 +62,20 @@ class DeltaNet(hybrid.GatedDeltaNet):
         g = -mx.exp(self.A_log.astype(mx.float32)) * nn.softplus(
             self.a_proj(x).astype(mx.float32) + self.dt_bias
         )
-        out = chunk_delta(q, k, v, g, beta)
+        if (
+            not self.training
+            and mx.metal.is_available()
+            and mx.default_device() == mx.gpu
+            and self.head_k_dim % 32 == 0
+        ):
+            state = mx.zeros((b, self.num_k_heads, self.head_v_dim, self.head_k_dim))
+            out, _ = gated_delta_kernel(q, k, v, mx.exp(g), beta, state)
+        else:
+            out = chunk_delta(q, k, v, g, beta)
         gate = self.g_proj(x).reshape(out.shape)
-        return self.o_proj(self.o_norm(out, gate).reshape(b, t, -1))
+        # Recompute cheap pointwise activations instead of the whole block.
+        norm = checkpoint(self.o_norm) if self.training else self.o_norm
+        return self.o_proj(norm(out, gate).reshape(b, t, -1))
 
 
 class Attention(hybrid.Attention):
@@ -156,7 +115,7 @@ class Block(nn.Module):
             self.linear_attn = DeltaNet(args)
         else:
             self.self_attn = Attention(args)
-        self.mlp = hybrid.MLP(args)
+        self.mlp = MLP(args)
         self.input_layernorm = nn.RMSNorm(args.hidden_size, eps=args.rms_norm_eps)
         self.post_attention_layernorm = nn.RMSNorm(args.hidden_size, eps=args.rms_norm_eps)
         self.ffn_layernorm = nn.RMSNorm(args.hidden_size, eps=args.rms_norm_eps)
@@ -166,6 +125,14 @@ class Block(nn.Module):
         attn = self.linear_attn if "linear_attn" in self else self.self_attn
         h = x + self.post_attention_layernorm(attn(self.input_layernorm(x)))
         return h + self.post_feedforward_layernorm(self.mlp(self.ffn_layernorm(h)))
+
+
+@mx.compile
+def _dropout_scale(key, shape, keep, scale):
+    # Key and shape are independent of the activation. Fusing the Bernoulli
+    # draw with scaling saves a full elementwise pass in both directions.
+    mask = mx.random.bernoulli(keep, shape, key=key)
+    return mx.where(mask, scale, mx.zeros_like(scale))
 
 
 class ReplayDropout(nn.Module):
@@ -178,11 +145,10 @@ class ReplayDropout(nn.Module):
     def __call__(self, x):
         if not self.training:
             return x
-        mask = mx.random.bernoulli(self.keep, x.shape, key=self._key)
-        return (x * mask) * (1 / self.keep)
+        return x * _dropout_scale(self._key, x.shape, self.keep, mx.array(1 / self.keep, x.dtype))
 
 
-def checkpoint_block(layer, x):
+def checkpoint_block(layer, x, *, recompute=True):
     # Recomputing ordinary random dropout would change the backward pass.
     dropouts = [m for m in layer.modules() if isinstance(m, ReplayDropout)]
     keys = mx.random.randint(0, 2**31 - 1, (len(dropouts), 2), dtype=mx.uint32)
@@ -192,7 +158,7 @@ def checkpoint_block(layer, x):
             module._key = key
         return layer(h)
 
-    return checkpoint(layer, forward)(x)
+    return checkpoint(layer, forward)(x) if recompute else forward(x)
 
 
 class Backbone(nn.Module):
@@ -204,10 +170,13 @@ class Backbone(nn.Module):
         self.layers = [Block(args, kind) for kind in args.layer_types]
         self.norm = nn.RMSNorm(args.hidden_size, eps=args.rms_norm_eps)
 
-    def __call__(self, tokens):
+    def __call__(self, tokens, *, keep_layers=0):
         h = self.embed_norm(self.embed_tokens(tokens) * self.embed_scale)
-        for layer in self.layers:
-            h = checkpoint_block(layer, h) if self.training else layer(h)
+        for i, layer in enumerate(self.layers):
+            if self.training:
+                h = checkpoint_block(layer, h, recompute=i < len(self.layers) - keep_layers)
+            else:
+                h = layer(h)
         return self.norm(h)
 
 
