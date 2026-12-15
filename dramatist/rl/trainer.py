@@ -1,0 +1,209 @@
+"""Synchronous on-policy updates with resumable rollout and judge records."""
+
+import asyncio
+import itertools
+import math
+import random
+import re
+from pathlib import Path
+from statistics import fmean
+from tempfile import TemporaryDirectory
+
+import mlx.core as mx
+import mlx.optimizers as optim
+from mlx import nn
+from mlx.utils import tree_flatten, tree_map, tree_map_with_path
+
+from dramatist.common.profiles import read_json
+from dramatist.common.records import save
+from dramatist.models.olmicro import model as olmicro
+from dramatist.training.checkpoint import export
+from dramatist.training.lora import attach_lora
+from dramatist.training.optimizer import lr_factor
+
+from .loss import advantages, log_probs, loss
+from .rewards import repetition_penalty, score
+from .rollout import sample
+
+
+def models(args):
+    policy = olmicro.load(args.model)
+    reference = olmicro.load(args.model)
+    reference.freeze()
+    reference.eval()
+    reference.set_dtype(mx.bfloat16)
+    attach_lora(policy, args.rank, args.alpha, args.dropout)
+    policy.set_dtype(mx.bfloat16)
+    params = tree_flatten(policy.trainable_parameters())
+    if len(params) != 14 * len(policy.layers) or any(
+        not name.endswith((".lora_a", ".lora_b")) for name, _ in params
+    ):
+        raise RuntimeError("Expected seven trainable LoRA pairs per layer")
+    mx.eval(policy.parameters(), reference.parameters())
+    return policy, reference
+
+
+async def collect(path, policy, tokenizer, prompts, indices, judge, system, args, step):
+    if path.exists():
+        batch = read_json(path)
+        if (
+            batch["step"] != step
+            or [group["index"] for group in batch["groups"]] != indices
+            or any(
+                group["prompt"] != prompts[group["index"]] or len(group["replies"]) != args.rollouts
+                for group in batch["groups"]
+            )
+        ):
+            raise ValueError(f"Rollouts do not match schedule in {path}")
+    else:
+        rng = random.Random(f"{args.seed}/{step}")
+        groups = []
+        for i in indices:
+            prompt = prompts[i]
+            rows = sample(
+                policy,
+                prompt["ids"],
+                tokenizer,
+                args.rollouts,
+                args.max_tokens,
+                rng.getrandbits(32),
+            )
+            groups.append({"index": i, "prompt": prompt, "replies": rows})
+        batch = {"step": step, "groups": groups}
+        save(path, batch)
+
+    slots = asyncio.Semaphore(args.concurrency)
+
+    async def judge_one(group, row):
+        if "score" not in row:
+            async with slots:
+                row["score"] = await score(judge, system, group["prompt"]["messages"], row["text"])
+                # Only this event loop writes the file. Preserve every paid result.
+                save(path, batch)
+        row["penalty"] = repetition_penalty(row["tokens"])
+        row["reward"] = row["score"] / 10 + row["penalty"]
+
+    async with asyncio.TaskGroup() as tasks:
+        for group in batch["groups"]:
+            for row in group["replies"]:
+                tasks.create_task(judge_one(group, row))
+    for group in batch["groups"]:
+        rows = group["replies"]
+        relative = advantages([r["reward"] for r in rows])
+        for row, value in zip(rows, relative, strict=True):
+            row["advantage"] = value
+    save(path, batch)
+    return batch
+
+
+def gradients(policy, reference, batch, args):
+    policy.train()
+    value_and_grad = nn.value_and_grad(policy, loss)
+    grads = None
+    total = kl = tokens = 0
+    rows = []
+    for group in batch["groups"]:
+        prompt = group["prompt"]["ids"]
+        for row in group["replies"]:
+            rows.append(row)
+            tokens += len(row["tokens"])
+            ref = log_probs(reference, prompt, row["tokens"])
+            delta = ref - mx.array(row["old"])
+            kl += (mx.exp(delta) - 1 - delta).sum().item()
+            value, grad = value_and_grad(policy, prompt, row, ref, args)
+            total += value.item()
+            if grads is None:
+                grads = tree_map(lambda g: g.astype(mx.float32), grad)
+            else:
+                grads = tree_map(lambda a, g: a + g, grads, grad)
+            mx.eval(grads)
+    finite = mx.stack([mx.isfinite(g).all() for _, g in tree_flatten(grads)])
+    if not math.isfinite(total) or not math.isfinite(kl) or not finite.all().item():
+        raise FloatingPointError(f"Nonfinite loss, KL or gradients at step {batch['step']}")
+    bigrams = [
+        pair
+        for row in rows
+        for pair in itertools.pairwise(re.findall(r"\w+", row["text"].casefold()))
+    ]
+    metrics = {
+        "loss": total / tokens,
+        "kl": kl / tokens,
+        "tokens": tokens,
+        "reward": fmean(r["reward"] for r in rows),
+        "fidelity": fmean(r["score"] / 10 for r in rows),
+        "penalty": fmean(r["penalty"] for r in rows),
+        "distinct_2": len(set(bigrams)) / len(bigrams) if bigrams else None,
+        "mean_reply_characters": fmean(len(r["text"]) for r in rows),
+        "empty": sum(not r["text"].strip() for r in rows),
+        "truncated": sum(r["finish"] == "length" for r in rows),
+        "tied_groups": sum(all(r["advantage"] == 0 for r in g["replies"]) for g in batch["groups"]),
+    }
+    return tree_map(lambda g: g / tokens, grads), metrics
+
+
+def schedule(count, args):
+    rng = random.Random(args.seed)
+    pool = []
+    size = args.batch_size // args.rollouts
+    for step in range(1, args.steps + 1):
+        while len(pool) < size:
+            pool.extend(rng.sample(range(count), count))
+        yield step, pool[:size]
+        del pool[:size]
+
+
+async def train(args, prompts, tokenizer, judge, plan):
+    mx.set_cache_limit(512 * 2**20)
+    mx.random.seed(args.seed)
+    policy, reference = models(args)
+    optimizer = optim.AdamW(args.learning_rate, weight_decay=0, bias_correction=True)
+    latest = args.output / "latest.safetensors"
+    master = tree_map(lambda p: p.astype(mx.float32), policy.trainable_parameters())
+    if latest.exists():
+        # Safetensors omits empty dictionaries for frozen modules. Restore into
+        # the live trees so optimizer parameters still line up with gradients.
+        state = mx.load(str(latest))
+        master = tree_map_with_path(lambda key, _: state[f"master.{key}"], master)
+        optimizer.init(master)
+        optimizer.state = tree_map_with_path(
+            lambda key, _: state[f"optimizer.{key}"], optimizer.state
+        )
+        del state
+        policy.update(tree_map(lambda p: p.astype(mx.bfloat16), master))
+    completed = optimizer.step.item()
+    for step, indices in schedule(len(prompts), args):
+        if step <= completed:
+            continue
+        path = args.output / f"step-{step:04d}.json"
+        batch = await collect(
+            path, policy, tokenizer, prompts, indices, judge, plan["rubric"], args, step
+        )
+        mx.random.seed(args.seed + step)
+        grads, metrics = gradients(policy, reference, batch, args)
+        lr = args.learning_rate * lr_factor(step, args.steps)
+        optimizer.learning_rate = lr
+        master = optimizer.apply_gradients(grads, master)
+        policy.update(tree_map(lambda p: p.astype(mx.bfloat16), master))
+        mx.eval(policy.trainable_parameters(), master, optimizer.state)
+        batch["metrics"] = {**metrics, "lr": lr}
+        save(path, batch)
+        tmp = latest.with_suffix(".tmp.safetensors")
+        mx.save_safetensors(
+            str(tmp), dict(tree_flatten({"master": master, "optimizer": optimizer.state}))
+        )
+        tmp.replace(latest)
+        print(
+            f"step {step}/{args.steps} reward {metrics['reward']:.3f} "
+            f"KL {metrics['kl']:.5f} tied groups {metrics['tied_groups']} "
+            f"tokens {metrics['tokens']} lr {lr:.3g}",
+            flush=True,
+        )
+
+    dest = args.output / f"step-{args.steps}"
+    if not dest.exists():
+        policy.eval()
+        with TemporaryDirectory(dir=args.output) as folder:
+            tmp = Path(folder) / "merged"
+            export(policy, args.model, tmp, {**plan, "step": args.steps})
+            tmp.rename(dest)
+    print(f"Merged RL checkpoint at {dest}")

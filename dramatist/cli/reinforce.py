@@ -1,0 +1,136 @@
+"""Reinforce a merged Olmicro SFT checkpoint with judged GRPO completions."""
+
+import argparse
+import asyncio
+import hashlib
+import math
+from pathlib import Path
+
+import httpx2 as httpx
+from tokenizers import Tokenizer
+
+from dramatist.common.endpoints import ROUTER, Endpoint
+from dramatist.common.profiles import config, hashes, read_json, resolve
+from dramatist.common.records import save
+from dramatist.rl.harvest import prepare
+from dramatist.rl.rewards import rubric
+
+
+def digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def setup(args):
+    data = read_json(args.prompts)
+    if (
+        data["settings"].get("development") is not True
+        or data["settings"].get("no_prompt") is not True
+    ):
+        raise ValueError("Use prompts harvested from an unprompted development run")
+    character = resolve("characters", data["character"])
+    if hashes(character) != data["character_sha256"]:
+        raise ValueError("Character files changed since development evaluation")
+    model = args.model
+    if (
+        args.max_prompt_tokens + args.max_tokens
+        > read_json(model / "config.json")["max_position_embeddings"]
+    ):
+        raise ValueError("Prompt plus reply exceeds model context")
+    tok = Tokenizer.from_file(str(model / "tokenizer.json"))
+    if any(tok.token_to_id(t) is None for t in ("<|im_start|>", "<|im_end|>")):
+        raise ValueError("Expected ChatML tokenizer")
+    prompts = prepare(data, tok, args.max_prompt_tokens)
+    plan = {
+        "settings": {
+            k: v
+            for k, v in vars(args).items()
+            if k not in ("model", "prompts", "output", "plan_only", "resume", "concurrency")
+        },
+        "character": data["character"],
+        "character_sha256": data["character_sha256"],
+        "model": str(model.resolve()),
+        "prompts": str(args.prompts.resolve()),
+        "prompts_sha256": digest(args.prompts),
+        "model_sha256": {
+            name: digest(model / name)
+            for name in ("model.safetensors", "config.json", "tokenizer.json")
+        },
+        "rubric": rubric(character),
+    }
+    manifest = args.output / "plan.json"
+    if args.resume:
+        if read_json(manifest) != plan:
+            raise ValueError(
+                "Resume requires the same model, prompts, rubric and training settings"
+            )
+    else:
+        args.output.mkdir(parents=True, exist_ok=False)
+        save(manifest, plan)
+    print(
+        f"{len(prompts)}/{len(data['prompts'])} unique usable prompts, "
+        f"{args.steps * args.batch_size} judge requests for a full run before retries",
+        flush=True,
+    )
+    return plan, prompts, tok
+
+
+async def run(args, plan, prompts, tokenizer):
+    from dramatist.rl.trainer import train
+
+    async with httpx.AsyncClient(timeout=180) as client:
+        judge = Endpoint(client, args.judge_url, args.judge, "judge")
+        await train(args, prompts, tokenizer, judge, plan)
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter
+    )
+    parser.add_argument("--model", required=True, type=Path, help="Merged SFT checkpoint")
+    parser.add_argument("--prompts", required=True, type=Path, help="JSON from dramatist harvest")
+    parser.add_argument("--output", type=Path, required=True, help="New RL run directory")
+    parser.add_argument("--judge-url", default=ROUTER)
+    parser.add_argument("--concurrency", type=int, default=8, help="Parallel judge requests")
+    parser.add_argument("--plan-only", action="store_true", help="Validate and save plan offline")
+    parser.add_argument("--resume", action="store_true", help="Continue matching run or plan")
+    for key, value in config("rl/default").items():
+        parser.add_argument(
+            "--" + key.replace("_", "-"),
+            default=value,
+            type=type(value),
+            help={
+                "batch_size": "Completions per optimizer update",
+                "rollouts": "Replies per prompt",
+            }.get(key, key.replace("_", " ")),
+        )
+    args = parser.parse_args()
+    if (
+        min(
+            args.steps,
+            args.batch_size,
+            args.rank,
+            args.alpha,
+            args.concurrency,
+            args.max_tokens,
+            args.max_prompt_tokens,
+        )
+        < 1
+        or args.rollouts < 2
+        or args.batch_size % args.rollouts
+    ):
+        parser.error("Use positive sizes and a batch size divisible by at least two rollouts")
+    if not (
+        0 <= args.dropout < 1
+        and 0 <= args.beta < math.inf
+        and 0 < args.learning_rate < math.inf
+        and 0 <= args.clip_low < 1
+        and 0 <= args.clip_high < math.inf
+    ):
+        parser.error("Invalid learning rate, clipping, dropout or KL settings")
+    try:
+        plan, prompts, tokenizer = setup(args)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        parser.error(str(exc))
+    if not args.plan_only:
+        asyncio.run(run(args, plan, prompts, tokenizer))

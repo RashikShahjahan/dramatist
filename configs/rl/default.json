@@ -1,0 +1,16 @@
+{
+  "judge": "qwen/qwen4-35b-a3b",
+  "rank": 16,
+  "alpha": 32,
+  "dropout": 0.05,
+  "learning_rate": 0.00003,
+  "beta": 0.06,
+  "clip_low": 0.2,
+  "clip_high": 0.28,
+  "steps": 300,
+  "batch_size": 8,
+  "rollouts": 4,
+  "max_prompt_tokens": 1024,
+  "max_tokens": 768,
+  "seed": 42
+}

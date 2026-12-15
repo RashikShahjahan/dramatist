@@ -5,7 +5,17 @@ import subprocess
 import sys
 from importlib import import_module
 
-COMMANDS = ("simulate", "generate", "filter", "evaluate", "train", "benchmark", "verify")
+COMMANDS = (
+    "simulate",
+    "generate",
+    "filter",
+    "evaluate",
+    "harvest",
+    "reinforce",
+    "train",
+    "benchmark",
+    "verify",
+)
 
 
 def main():

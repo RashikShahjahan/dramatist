@@ -16,8 +16,7 @@ TARGETS = [
 ] + ["mlp.gate_proj", "mlp.up_proj", "mlp.down_proj"]
 
 
-def adapt(model, preset):
-    rank, alpha, _ = PRESETS[preset]
+def attach_lora(model, rank, alpha, dropout):
     model.freeze()
     linear_to_lora_layers(
         model,
@@ -25,13 +24,18 @@ def adapt(model, preset):
         {
             "rank": rank,
             "scale": alpha / rank,
-            "dropout": 0.05,
+            "dropout": dropout,
             "keys": TARGETS,
         },
     )
     for module in model.modules():
         if isinstance(module, LoRALinear):
-            module.dropout = olmicro.ReplayDropout(0.05)
+            module.dropout = olmicro.ReplayDropout(dropout)
+
+
+def adapt(model, preset):
+    rank, alpha, _ = PRESETS[preset]
+    attach_lora(model, rank, alpha, 0.05)
     model.model.embed_tokens.unfreeze()
     model.lm_head.unfreeze()
     model.set_dtype(mx.bfloat16)

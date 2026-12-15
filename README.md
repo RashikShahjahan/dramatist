@@ -29,6 +29,8 @@ Preview plans can download PersonaHub. Use `--personas FILE` for a local source.
 **Running generation or evaluation without `--plan-only` can incur API charges.**
 Use the same arguments with `--resume` to continue a preview.
 Filtering sends uncached character replies to OpenRouter for paid marker checks.
+Reinforcement learning sends each sampled reply and its history to a paid
+reward judge by default. Use `dramatist reinforce --plan-only` to preview the cost in requests.
 
 | Task | Guide |
 | --- | --- |
@@ -37,6 +39,7 @@ Filtering sends uncached character replies to OpenRouter for paid marker checks.
 | Review and filter a run | [Corpus filtering](docs/filtering.md) |
 | Measure character fidelity | [Evaluation](docs/evaluation.md) |
 | Train a checkpoint | [Training and presets](docs/training.md) |
+| Reinforce an SFT checkpoint | [Harvest prompts and run GRPO](docs/reinforcement.md) |
 | Benchmark or verify the MLX port | [Performance and tests](docs/performance.md) |
 
 ## Development
