@@ -40,6 +40,7 @@ reward judge by default. Use `dramatist reinforce --plan-only` to preview the co
 | Measure character fidelity | [Evaluation](docs/evaluation.md) |
 | Train a checkpoint | [Training and presets](docs/training.md) |
 | Reinforce an SFT checkpoint | [Harvest prompts and run GRPO](docs/reinforcement.md) |
+| Compare prompting and training | [Mechanistic interpretability and steering](docs/interpretability.md) |
 | Benchmark or verify the MLX port | [Performance and tests](docs/performance.md) |
 
 ## Development

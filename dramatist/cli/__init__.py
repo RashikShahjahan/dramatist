@@ -10,6 +10,7 @@ COMMANDS = (
     "generate",
     "filter",
     "evaluate",
+    "interpret",
     "harvest",
     "reinforce",
     "train",

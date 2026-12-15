@@ -11,11 +11,13 @@ uses a separate uv environment so training does not need PyTorch.
 | `training` | Tokenize and pack examples, adapt, optimize and export checkpoints |
 | `rl` | Harvest development prompts, sample and score replies, update LoRA with GRPO |
 | `evaluation` | Sample scenarios, run conversations, judge and aggregate scores |
+| `interpretability` | Measure residuals, compare directions and steer the base model |
 | `common` | Resolve profiles, save records and call chat endpoints |
 
 Character and partner files live under `characters/` and `partners/`.
 `configs/defaults.json` selects the default profiles. Experiment settings
 live under `configs/generation/`, `configs/evaluation/`, `configs/training/` and `configs/rl/`.
+The two fixed question sets live in `configs/interpretability/questions.json`.
 
 New generation and evaluation plans include both profile identifiers and
 SHA-256 hashes of their Markdown and JSON inputs. Resume checks the saved
