@@ -47,31 +47,40 @@ class MLP(hybrid.MLP):
 
 
 class DeltaNet(hybrid.GatedDeltaNet):
-    def __call__(self, x):
+    def __call__(self, x, cache=None):
         b, t, _ = x.shape
 
-        def project(linear, conv, dim):
-            y = self._apply_conv1d(linear(x), conv, None, None, 0)
+        def project(linear, conv, dim, slot):
+            history = cache[slot] if cache is not None else None
+            y = self._apply_conv1d(linear(x), conv, history, cache, slot)
             return y.reshape(b, t, self.num_k_heads, dim)
 
-        q = project(self.q_proj, self.q_conv1d, self.head_k_dim)
-        k = project(self.k_proj, self.k_conv1d, self.head_k_dim)
-        v = project(self.v_proj, self.v_conv1d, self.head_v_dim)
+        if cache is not None and cache.lengths is not None:
+            raise ValueError("Prefill unpadded sequences before batching Olmicro decode")
+        q = project(self.q_proj, self.q_conv1d, self.head_k_dim, 0)
+        k = project(self.k_proj, self.k_conv1d, self.head_k_dim, 1)
+        v = project(self.v_proj, self.v_conv1d, self.head_v_dim, 2)
         q, k = normalize_qk(q, k, inv_scale=self.head_k_dim**-0.5, eps=1e-6)
         beta = mx.sigmoid(self.b_proj(x)) * (2 if self.allow_neg_eigval else 1)
         g = -mx.exp(self.A_log.astype(mx.float32)) * nn.softplus(
             self.a_proj(x).astype(mx.float32) + self.dt_bias
         )
+        state = cache[3] if cache is not None else None
         if (
             not self.training
             and mx.metal.is_available()
             and mx.default_device() == mx.gpu
             and self.head_k_dim % 32 == 0
         ):
-            state = mx.zeros((b, self.num_k_heads, self.head_v_dim, self.head_k_dim))
-            out, _ = gated_delta_kernel(q, k, v, mx.exp(g), beta, state)
+            if state is None:
+                state = mx.zeros((b, self.num_k_heads, self.head_v_dim, self.head_k_dim))
+            out, state = gated_delta_kernel(q, k, v, mx.exp(g), beta, state)
+        elif cache is not None:
+            out, state = mx.fast.gated_delta_update(q, k, v, mx.exp(g), beta, state)
         else:
             out = chunk_delta(q, k, v, g, beta)
+        if cache is not None:
+            cache[3] = state
         gate = self.g_proj(x).reshape(out.shape)
         # Recompute cheap pointwise activations instead of the whole block.
         norm = checkpoint(self.o_norm) if self.training else self.o_norm
@@ -87,19 +96,22 @@ class Attention(hybrid.Attention):
             args.hidden_size, args.num_attention_heads * args.head_dim, bias=False
         )
 
-    def __call__(self, x):
+    def __call__(self, x, cache=None):
         b, t, _ = x.shape
         shape = (b, t, self.num_attention_heads, self.head_dim)
         q = self.q_norm(self.q_proj(x).reshape(shape))
-        k = self.k_norm(self.k_proj(x).reshape(shape))
-        v = self.v_proj(x).reshape(shape)
+        k = self.k_norm(self.k_proj(x).reshape(shape)).swapaxes(1, 2)
+        v = self.v_proj(x).reshape(shape).swapaxes(1, 2)
+        mask = hybrid.create_attention_mask(x, cache)
+        if cache is not None:
+            k, v = cache.update_and_fetch(k, v)
         y = (
             mx.fast.scaled_dot_product_attention(
                 q.swapaxes(1, 2),
-                k.swapaxes(1, 2),
-                v.swapaxes(1, 2),
+                k,
+                v,
                 scale=self.scale,
-                mask="causal",
+                mask=mask,
             )
             .swapaxes(1, 2)
             .reshape(b, t, -1)
@@ -121,9 +133,9 @@ class Block(nn.Module):
         self.ffn_layernorm = nn.RMSNorm(args.hidden_size, eps=args.rms_norm_eps)
         self.post_feedforward_layernorm = nn.RMSNorm(args.hidden_size, eps=args.rms_norm_eps)
 
-    def __call__(self, x):
+    def __call__(self, x, cache=None):
         attn = self.linear_attn if "linear_attn" in self else self.self_attn
-        h = x + self.post_attention_layernorm(attn(self.input_layernorm(x)))
+        h = x + self.post_attention_layernorm(attn(self.input_layernorm(x), cache))
         return h + self.post_feedforward_layernorm(self.mlp(self.ffn_layernorm(h)))
 
 
@@ -170,18 +182,21 @@ class Backbone(nn.Module):
         self.layers = [Block(args, kind) for kind in args.layer_types]
         self.norm = nn.RMSNorm(args.hidden_size, eps=args.rms_norm_eps)
 
-    def __call__(self, tokens, *, keep_layers=0):
+    def __call__(self, tokens, *, keep_layers=0, cache=None):
+        if cache is not None and self.training:
+            raise ValueError("Call model.eval() before using a prompt cache")
         h = self.embed_norm(self.embed_tokens(tokens) * self.embed_scale)
         for i, layer in enumerate(self.layers):
             if self.training:
                 h = checkpoint_block(layer, h, recompute=i < len(self.layers) - keep_layers)
             else:
-                h = layer(h)
+                h = layer(h, cache[i] if cache is not None else None)
         return self.norm(h)
 
 
 class Model(nn.Module):
     sanitize = hybrid.Model.sanitize
+    make_cache = hybrid.Model.make_cache
 
     def __init__(self, args):
         super().__init__()
@@ -193,8 +208,10 @@ class Model(nn.Module):
     def layers(self):
         return self.model.layers
 
-    def __call__(self, tokens):
-        return self.lm_head(self.model(tokens))
+    def __call__(self, tokens, cache=None):
+        h = self.model(tokens, cache=cache)
+        # Generation needs one distribution even for a long prompt.
+        return self.lm_head(h if cache is None else h[:, -1:])
 
 
 def load(path: Path):
