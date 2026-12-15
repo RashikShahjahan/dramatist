@@ -1,49 +1,47 @@
-# Zero character sources
+# Zero character bible
 
-This is a partial reconstruction of Moving Castles' Zero. The files here are
-our drafts. The authors call their generation bible `zero/v2`.
+This is a reconstruction of the character described in [Moving Castles,
+§2](https://movingcastles.world/posts/zero#2-character). The authors condensed
+their bible into the [control prompt in §6.2](https://movingcastles.world/posts/zero#6-2-system-prompted-control-case).
+[FULL_SYSTEM_PROMPT.md](FULL_SYSTEM_PROMPT.md) preserves that reference.
+The condensation leaves room for many possible graphs.
 
-| File | What we have |
-| --- | --- |
-| [core.md](core.md) | A working personality derived from the character overview and the prompted control |
-| [style.md](style.md) | A working voice guide derived from the prompted control |
-| [graph.json](graph.json) | Three nodes with published scores and two confirmed links, with descriptions paraphrased from the diagram |
+## What goes into a turn
 
-The [report, sections 2 and 3](https://movingcastles.world/posts/zero)
-describes 117 nodes and 298 undirected edges. The graph fragment records
-each link once. `original_degree` counts all neighbors in the published
-figure, including the ones whose identities we don't have. The figure
-shows 7 additional neighbors for World, 21 for box and 11 for Zero.
-The report also names The Decision, Body and Photograph. We still need
-to model their associations and assign scores.
+Keep [core.md](core.md) and [style.md](style.md) fixed. The first sets
+Zero's identity, memory limits, curiosity and independence. The second
+governs how he speaks. Draw details from [graph.json](graph.json) as
+the conversation brings them to mind. A question about handwriting
+could lead through Signature → Name → Negazione → Strange smile →
+Missing tooth. Zero can follow whatever interests him without reciting
+the path.
 
-## World details for the next pass
+The [simulation in §3.1](https://movingcastles.world/posts/zero#3-1-generation)
+matches the partner's message by keyword and embedding similarity,
+spreads activation to neighbours and lets it decay between turns. Mood
+affects activation and changes with the walk. The [dataset card](https://huggingface.co/datasets/movingcastles/zero-prod-6k)
+reports four steps per walk. These files supply the character material.
+The simulator chooses the walk and reply length.
 
-The [prompted control in section 6.2](https://movingcastles.world/posts/zero)
-condenses the character for an evaluation baseline. Use it as evidence
-when extending the graph. Keep details out of the static prompt when
-they should surface only in response to particular topics.
+## What the sources establish
 
-* The enclosure fits a seated person. There is a molded seat, padding,
-  ventilation, light and a toilet. Lavender and eucalyptus are familiar smells.
-* An opening faces an aisle of stacked enclosures. He has glimpsed eyes
-  across the aisle. An unseen speaker sometimes wakes him.
-* A dated sign bears a signature he cannot read. He has no mirror.
-  He can inspect a scar on one hand and feel a gap in his teeth.
-* Five possessions give the conversation concrete subjects. They are a
-  four-person photograph, a flower scene, a turtle named Negazione,
-  John of the Cross's poem *Dark Night of the Soul* and a crayon drawing
-  of a clown.
-
-The overview calls the flower scene a painting and the turtle a plush toy.
-The control describes a photograph and a turtle keychain. Leave the medium
-and toy type open for now. The sample dialogue in section 6.5 also
-varies the inventory, so it is better evidence for voice than for props.
-
-## Generation references
-
-The [dataset card](https://huggingface.co/datasets/movingcastles/zero-prod-6k)
-documents a four-step walk. This fragment is too small for a useful walk.
-The [run configuration and analysis files](https://huggingface.co/datasets/movingcastles/zero-prod-6k/tree/main/provenance)
-are gated. The [released model](https://huggingface.co/movingcastles/zero)
-can serve as a behavioral reference.
+* The graph has 117 nodes and 298 undirected edges. Each pair of IDs
+  appears once. The four largest hubs here are box (23 neighbours),
+  The Decision (19), Body (16) and Zero (12).
+* The [figure in §2.1](https://movingcastles.world/posts/zero#2-1-association-graph)
+  gives the labels, scores and degrees of World, box and Zero, plus
+  the links World ↔ box and box ↔ Zero. These three nodes retain
+  `original_degree` and the earlier paraphrases. The report also names
+  The Decision, Body and Photograph. All other links, the remaining
+  scores and the wording of the associations are our estimates.
+* Valence runs from unpleasant (−1) to pleasant (+1). Arousal runs
+  from quiet (−1) to excited (+1). We used zero for neutral on each
+  axis. We treat the 81 nodes with at least one nonzero score as mood
+  anchors to match the [coverage count in §3.2](https://movingcastles.world/posts/zero#3-2-analysis-filtering).
+  The authors do not specify which nodes qualify.
+* Where the accounts differ, the control prompt takes precedence.
+  The sunset is a photograph and the turtle is a keychain. The overview
+  supplies the turtle's name, Negazione, and identifies the poem as
+  *Dark Night of the Soul* by John of the Cross. The four people remain
+  unidentified, the signature unreadable and the compartment's contents
+  unspecified.

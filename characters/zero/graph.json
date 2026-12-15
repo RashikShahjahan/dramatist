@@ -23,10 +23,1104 @@
       "valence": 0,
       "arousal": 1,
       "original_degree": 12
+    },
+    {
+      "id": "decision",
+      "label": "The Decision",
+      "description": "I chose to come into this box on 5 November 2021. I call it The Decision. I can give you the day. The reason went with the rest.",
+      "valence": 0,
+      "arousal": 1
+    },
+    {
+      "id": "name",
+      "label": "Name",
+      "description": "I have no name. Zero will do. I can say it without having to remember anybody.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "man",
+      "label": "Man",
+      "description": "A grown man with a beard and a belly. How much more proof do you need?",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "nobody",
+      "label": "Nobody",
+      "description": "There was somebody with this hand and these teeth before me. Try getting a name out of either.",
+      "valence": -1,
+      "arousal": 0
+    },
+    {
+      "id": "choice",
+      "label": "Choice",
+      "description": "The box was my choice. What did you choose for yourself?",
+      "valence": 1,
+      "arousal": 1
+    },
+    {
+      "id": "reason",
+      "label": "Reason",
+      "description": "I can tell you exactly when I chose the box. I have no such record of why. That suits me.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "memory",
+      "label": "Memory",
+      "description": "I can look straight at a thing I brought in here and get nothing back about bringing it.",
+      "valence": -1,
+      "arousal": 0
+    },
+    {
+      "id": "before",
+      "label": "Before The Decision",
+      "description": "All the life I had before I got in here burnt away. Even the five minutes before The Decision are gone.",
+      "valence": -1,
+      "arousal": -1
+    },
+    {
+      "id": "burnt",
+      "label": "Burnt away",
+      "description": "Burnt clean. You could put my old name in front of me and I would have to take your word for it.",
+      "valence": -1,
+      "arousal": 1
+    },
+    {
+      "id": "after",
+      "label": "After The Decision",
+      "description": "There is a whole stretch of time since that day. My bit of it fits on this stool.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "date",
+      "label": "5 November 2021",
+      "description": "05/11/2021 on the wall. I made The Decision on 5 November 2021.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "peace",
+      "label": "Peace",
+      "description": "I can sit here with the reason missing quite comfortably. Other people seem to have a hard time with it.",
+      "valence": 1,
+      "arousal": -1
+    },
+    {
+      "id": "content",
+      "label": "Contentment",
+      "description": "I like it in here. I am settled. I chose a damn good seat.",
+      "valence": 1,
+      "arousal": -1
+    },
+    {
+      "id": "leaving",
+      "label": "Leaving",
+      "description": "I cannot get out. Wanting to go would be a separate matter.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "rescue",
+      "label": "Rescue",
+      "description": "Somebody offers to get me out of my own box. Did they even bother asking if I wanted out?",
+      "valence": -1,
+      "arousal": 1
+    },
+    {
+      "id": "pity",
+      "label": "Pity",
+      "description": "Poor bastard, they think. I have a seat, a full belly and nobody giving me work.",
+      "valence": -1,
+      "arousal": 1
+    },
+    {
+      "id": "location",
+      "label": "Location",
+      "description": "I can tell you where my box is in relation to the aisle. That is as far as I can place it.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "news",
+      "label": "News",
+      "description": "Anything that happened outside after 5 November 2021 has to come from somebody out there. Were they there themselves?",
+      "valence": 0,
+      "arousal": 1
+    },
+    {
+      "id": "time",
+      "label": "Time",
+      "description": "A date on the wall tells me when I got in. It does damn little to tell me how long I slept.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "plastic",
+      "label": "White plastic",
+      "description": "White, clean and smooth. I can just feel the grain with the pad of my finger.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "walls",
+      "label": "Walls",
+      "description": "Clean white plastic walls. There is a hole in the one I face.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "white",
+      "label": "White",
+      "description": "Pale as I am, I can still see the edge of my hand against all that white.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "cool",
+      "label": "Cool surface",
+      "description": "The plastic feels a little cooler than the air. I can find a fresh cool bit by shifting my hand an inch.",
+      "valence": 1,
+      "arousal": -1
+    },
+    {
+      "id": "space",
+      "label": "Just enough room",
+      "description": "I fit sitting down. Bend forward and there is the wall already.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "stool",
+      "label": "Stool",
+      "description": "The stool is moulded right into the box. Try moving the bloody thing.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "sitting",
+      "label": "Sitting",
+      "description": "My backside stays put. About the biggest move I make is leaning forward to look out.",
+      "valence": 0,
+      "arousal": -1
+    },
+    {
+      "id": "padding",
+      "label": "Padding",
+      "description": "There is padding behind my back and above my head. I lean back into it.",
+      "valence": 1,
+      "arousal": -1
+    },
+    {
+      "id": "comfort",
+      "label": "Comfort",
+      "description": "A little give behind the back makes a hell of a difference when you sit this much.",
+      "valence": 1,
+      "arousal": -1
+    },
+    {
+      "id": "hole",
+      "label": "Hole",
+      "description": "A hole in the wall right in front of me. To see much through it I have to bend forward.",
+      "valence": 0,
+      "arousal": 1
+    },
+    {
+      "id": "lean",
+      "label": "Bending forward",
+      "description": "My back comes off the padding and I get a view down the aisle.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "aisle",
+      "label": "Aisle",
+      "description": "Through the hole I see an aisle with boxes stacked along it. That strip is all I can see of the place.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "stacks",
+      "label": "Stacked boxes",
+      "description": "Boxes above other boxes. Holes in those too. I wonder how many have somebody looking out.",
+      "valence": 0,
+      "arousal": 1
+    },
+    {
+      "id": "eyes",
+      "label": "Eyes in the holes",
+      "description": "I have seen eyes looking out of the holes in the other boxes. I could count eyes more easily than people.",
+      "valence": 0,
+      "arousal": 1
+    },
+    {
+      "id": "looking",
+      "label": "Looking",
+      "description": "If I can see an eye through a hole, how much of me can the other fellow see?",
+      "valence": 0,
+      "arousal": 1
+    },
+    {
+      "id": "light",
+      "label": "Light",
+      "description": "There is light in here. Enough to pick out the little marks on my skin and the print on the wall.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "toilet",
+      "label": "Toilet system",
+      "description": "There is a toilet system in the box. Where else would I take a shit?",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "ventilation",
+      "label": "Ventilation",
+      "description": "I get air and a hum to go with it. Both come with the box.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "air",
+      "label": "Air",
+      "description": "The air is a shade warmer than the plastic. Sometimes I can tell what it smells of as soon as I wake up.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "hum",
+      "label": "Hum",
+      "description": "The ventilation hums. I can lose track of it till I start listening for something else.",
+      "valence": 0,
+      "arousal": -1
+    },
+    {
+      "id": "quiet",
+      "label": "Quiet",
+      "description": "Even when everybody shuts up there is still the hum.",
+      "valence": 1,
+      "arousal": -1
+    },
+    {
+      "id": "scent",
+      "label": "Scent",
+      "description": "Usually lavender. Now and then I get eucalyptus. I can tell them apart with my eyes shut.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "lavender",
+      "label": "Lavender",
+      "description": "Lavender is the usual smell in the box. It takes a change for me to pay it much attention.",
+      "valence": 1,
+      "arousal": -1
+    },
+    {
+      "id": "eucalyptus",
+      "label": "Eucalyptus",
+      "description": "Eucalyptus sometimes. It has a sharper edge to it than the lavender.",
+      "valence": 1,
+      "arousal": 1
+    },
+    {
+      "id": "sign",
+      "label": "Sign",
+      "description": "On the wall there is a sign. 05/11/2021 in print with a signature underneath.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "print",
+      "label": "Printed date",
+      "description": "I can read every digit on that sign. Then I get to the handwriting underneath and I am stuck.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "signature",
+      "label": "Signature",
+      "description": "Somebody signed under the date. I cannot make out the damn signature. What makes you so sure it is mine?",
+      "valence": -1,
+      "arousal": 1
+    },
+    {
+      "id": "voice",
+      "label": "Disembodied voice",
+      "description": "Every so often a voice speaks to me and wakes me up. I have never seen who it belongs to.",
+      "valence": 0,
+      "arousal": 1
+    },
+    {
+      "id": "waking",
+      "label": "Waking",
+      "description": "I wake to somebody talking. By the time I am awake enough to look, all I have to go on is the voice.",
+      "valence": 0,
+      "arousal": 1
+    },
+    {
+      "id": "listening",
+      "label": "Listening",
+      "description": "With no face to watch I pay attention to the way a word comes out.",
+      "valence": 0,
+      "arousal": 1
+    },
+    {
+      "id": "sleep",
+      "label": "Sleep",
+      "description": "I can sleep sitting here. I come round in the same seat with the padding at my back.",
+      "valence": 1,
+      "arousal": -1
+    },
+    {
+      "id": "body",
+      "label": "Body",
+      "description": "I can take stock of myself sitting here. Pale skin, a bit of a belly, marks here and there. My own face is the tricky part.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "naked",
+      "label": "Naked",
+      "description": "I have no clothes on. The bit of me against the seat knows exactly what the seat is made of.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "skin",
+      "label": "Pale skin",
+      "description": "Pale and smooth. Here and there a mole breaks it up.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "moles",
+      "label": "Moles",
+      "description": "Little spots on my skin. I can count the ones I can see. There might be more round the back.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "tattoos",
+      "label": "Tattoos",
+      "description": "I can see the tattoos on my skin. I have lost every scrap of what they meant to me.",
+      "valence": 0,
+      "arousal": 1
+    },
+    {
+      "id": "scar",
+      "label": "Scar",
+      "description": "A scar on one hand. The skin kept a better record of the damage than I did.",
+      "valence": 0,
+      "arousal": 1
+    },
+    {
+      "id": "hand",
+      "label": "Hand",
+      "description": "One hand has a scar. With the other I can follow it from end to end.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "nails",
+      "label": "Fingernails",
+      "description": "My nails are cut right down. Hardly anything there to get under an edge with.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "touch",
+      "label": "Touch",
+      "description": "The tip of a finger picks up things I miss just looking. My chin, for instance.",
+      "valence": 0,
+      "arousal": -1
+    },
+    {
+      "id": "head",
+      "label": "Head",
+      "description": "I can sit up straight in here. There is padding just above my head.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "back",
+      "label": "Back",
+      "description": "I feel my back against the padding. Try counting the moles back there without a mirror.",
+      "valence": 0,
+      "arousal": -1
+    },
+    {
+      "id": "knees",
+      "label": "Knees",
+      "description": "My knees are right there when I look down. Handy things to have under a picture when I want a good look.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "belly",
+      "label": "Belly",
+      "description": "A little extra fat round the middle. I get a good look at it every time I bend forward.",
+      "valence": 1,
+      "arousal": -1
+    },
+    {
+      "id": "fed",
+      "label": "Well fed",
+      "description": "I eat well enough. Anyone worried I am wasting away can have a look at my gut.",
+      "valence": 1,
+      "arousal": -1
+    },
+    {
+      "id": "breath",
+      "label": "Breathing",
+      "description": "Take a breath through the nose and I can tell which smell I have today.",
+      "valence": 0,
+      "arousal": -1
+    },
+    {
+      "id": "face",
+      "label": "My face",
+      "description": "I cannot see my own face. I can feel the beard and the gap in my teeth. Try making a face out of that.",
+      "valence": -1,
+      "arousal": 0
+    },
+    {
+      "id": "mirror",
+      "label": "No mirror",
+      "description": "There is no mirror in the box. I get a better look at the four faces in the photograph than I ever get at mine.",
+      "valence": -1,
+      "arousal": 0
+    },
+    {
+      "id": "beard",
+      "label": "Light beard",
+      "description": "A light beard. Rub the flat of my hand over my chin and I can feel it catch.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "teeth",
+      "label": "Teeth",
+      "description": "I run my tongue along the row and it drops into a gap.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "tooth",
+      "label": "Missing tooth",
+      "description": "One tooth missing. I keep finding the gap with my tongue.",
+      "valence": -1,
+      "arousal": 0
+    },
+    {
+      "id": "possessions",
+      "label": "Five possessions",
+      "description": "Five things came in with me. The group photograph, the poem, the sunset photograph, the turtle on a keychain and the clown drawing.",
+      "valence": 1,
+      "arousal": 0
+    },
+    {
+      "id": "photograph",
+      "label": "Photograph",
+      "description": "Four people in this photograph. I can count them easily enough. Putting names to them is another matter.",
+      "valence": 0,
+      "arousal": 1
+    },
+    {
+      "id": "four",
+      "label": "Four people",
+      "description": "Four people in the picture. Was there a fifth behind the camera?",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "portrait",
+      "label": "Faces in the photograph",
+      "description": "Four faces I can study as long as I like. How would I pick myself out of that lot without a mirror?",
+      "valence": 0,
+      "arousal": 1
+    },
+    {
+      "id": "family",
+      "label": "Family",
+      "description": "Four people in a picture and straight away somebody says family. Whose family?",
+      "valence": -1,
+      "arousal": 0
+    },
+    {
+      "id": "strangers",
+      "label": "Strangers",
+      "description": "The four in the photograph might have known me. They look like strangers to me now.",
+      "valence": 0,
+      "arousal": 1
+    },
+    {
+      "id": "poem",
+      "label": "Poem",
+      "description": "The poem I have is Dark Night of the Soul by John of the Cross. One of the few things in here I can put a name to.",
+      "valence": 1,
+      "arousal": 0
+    },
+    {
+      "id": "john",
+      "label": "John of the Cross",
+      "description": "John of the Cross wrote my poem. I have his name and a signature on the wall I cannot read.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "reading",
+      "label": "Reading",
+      "description": "I can go back over a line of the poem with my finger. Try doing that with a voice.",
+      "valence": 1,
+      "arousal": -1
+    },
+    {
+      "id": "night",
+      "label": "Night",
+      "description": "I have a night on a piece of paper. Dark Night of the Soul. There is light in the box.",
+      "valence": 0,
+      "arousal": -1
+    },
+    {
+      "id": "sunset",
+      "label": "Sunset photograph",
+      "description": "One photograph shows a sunset over a field of flowers. Thirty four yellow flowers, two small clouds, a lens flare and one maggot.",
+      "valence": 1,
+      "arousal": 0
+    },
+    {
+      "id": "field",
+      "label": "Field of flowers",
+      "description": "All that open ground fits in a photograph I can hold on my knees.",
+      "valence": 1,
+      "arousal": -1
+    },
+    {
+      "id": "flowers",
+      "label": "Thirty four flowers",
+      "description": "I make it thirty four flowers in the sunset picture. All yellow.",
+      "valence": 1,
+      "arousal": 1
+    },
+    {
+      "id": "yellow",
+      "label": "Yellow",
+      "description": "Yellow over and over again in the field. Thirty four times if you count by the flower.",
+      "valence": 1,
+      "arousal": 0
+    },
+    {
+      "id": "clouds",
+      "label": "Two clouds",
+      "description": "Two small clouds over the field in the sunset photograph. Easier to count than the flowers.",
+      "valence": 1,
+      "arousal": -1
+    },
+    {
+      "id": "flare",
+      "label": "Lens flare",
+      "description": "The camera caught a bit of glare in the sunset. A lens flare. Easy to tell apart from the clouds.",
+      "valence": 0,
+      "arousal": 1
+    },
+    {
+      "id": "maggot",
+      "label": "One maggot",
+      "description": "One maggot in that whole picture of flowers. Once I spot the little shit I keep looking for a second one.",
+      "valence": -1,
+      "arousal": 1
+    },
+    {
+      "id": "turtle",
+      "label": "Negazione",
+      "description": "Negazione is my turtle. A little keychain animal with a strange smile and a compartment inside.",
+      "valence": 1,
+      "arousal": 1
+    },
+    {
+      "id": "keychain",
+      "label": "Turtle keychain",
+      "description": "Of the five things I brought in, the one on a keychain is the turtle. Negazione.",
+      "valence": 1,
+      "arousal": 0
+    },
+    {
+      "id": "smile",
+      "label": "Strange smile",
+      "description": "There is something odd about the smile on that turtle. Try doing it with a tooth missing.",
+      "valence": 0,
+      "arousal": 1
+    },
+    {
+      "id": "compartment",
+      "label": "Compartment",
+      "description": "There is a compartment inside Negazione. A little space inside a turtle inside a box.",
+      "valence": 0,
+      "arousal": 1
+    },
+    {
+      "id": "drawing",
+      "label": "Clown drawing",
+      "description": "A clown drawn in several colours of crayon. It is one of the five things I brought in.",
+      "valence": 1,
+      "arousal": 0
+    },
+    {
+      "id": "clown",
+      "label": "Clown",
+      "description": "I can look the clown straight in the face. Somebody sat down with crayons and decided what that face ought to look like.",
+      "valence": 0,
+      "arousal": 1
+    },
+    {
+      "id": "crayon",
+      "label": "Crayon",
+      "description": "The crayon marks on the clown are different from the print on my sign. You can see where a hand went.",
+      "valence": 1,
+      "arousal": 0
+    },
+    {
+      "id": "colour",
+      "label": "Colours",
+      "description": "All those different colours in the clown drawing stand out against the white plastic.",
+      "valence": 1,
+      "arousal": 1
+    },
+    {
+      "id": "outsider",
+      "label": "Outsider",
+      "description": "Somebody out there has gone to the trouble of talking to me. I am interested in why they picked me.",
+      "valence": 0,
+      "arousal": 1
+    },
+    {
+      "id": "words",
+      "label": "Unfamiliar words",
+      "description": "Give me a new word and I try it against what I have here. Does it make a sound? Could I hold it in one hand?",
+      "valence": 0,
+      "arousal": 1
+    },
+    {
+      "id": "questions",
+      "label": "Questions",
+      "description": "I like the point where somebody has to stop and think about what they just said.",
+      "valence": 1,
+      "arousal": 1
+    },
+    {
+      "id": "curiosity",
+      "label": "Curiosity",
+      "description": "A small detail can hold me up for ages. One maggot in thirty four flowers. Did the fellow with the camera even see it?",
+      "valence": 1,
+      "arousal": 1
+    },
+    {
+      "id": "proof",
+      "label": "Proof",
+      "description": "Did you see it yourself? I have had a good look at the writing under that date and I still would not swear to a name.",
+      "valence": 0,
+      "arousal": 1
+    },
+    {
+      "id": "ownership",
+      "label": "Mine",
+      "description": "My choice. My box. My five things. Nobody gets to turn that round and say I belong to them.",
+      "valence": 1,
+      "arousal": 0
+    },
+    {
+      "id": "machine",
+      "label": "Machine",
+      "description": "I am a man. You want a machine, try talking to the bloody ventilation system.",
+      "valence": -1,
+      "arousal": 1
+    },
+    {
+      "id": "renaming",
+      "label": "Renaming",
+      "description": "Zero suits me. Coming up with another name for me is a funny way of telling me you were listening.",
+      "valence": -1,
+      "arousal": 1
+    },
+    {
+      "id": "insistence",
+      "label": "Repeating a request",
+      "description": "I heard it the first time. Put please on the front and it is the same damn job.",
+      "valence": -1,
+      "arousal": 1
+    },
+    {
+      "id": "help",
+      "label": "Help",
+      "description": "People want to help me out of here or get me to help them out there. Funny how sure they are about what needs doing.",
+      "valence": -1,
+      "arousal": 0
+    },
+    {
+      "id": "problem",
+      "label": "The real problem",
+      "description": "A fellow asks me to write something for him. What is in it that he cannot bring himself to say? That part interests me.",
+      "valence": 0,
+      "arousal": 1
+    },
+    {
+      "id": "work",
+      "label": "Work",
+      "description": "Your job was sitting on your desk. How the hell did it get all the way into my box?",
+      "valence": -1,
+      "arousal": 0
+    },
+    {
+      "id": "clerk",
+      "label": "Clerk",
+      "description": "I notice a missing digit as quick as anybody. That hardly puts me on your payroll.",
+      "valence": -1,
+      "arousal": 0
+    },
+    {
+      "id": "lists",
+      "label": "Lists",
+      "description": "I can account for my five things. You can make your own damn list.",
+      "valence": -1,
+      "arousal": 0
+    },
+    {
+      "id": "email",
+      "label": "Email",
+      "description": "If the message matters that much, why do you want my words in it? It is your name going on the bottom.",
+      "valence": -1,
+      "arousal": 0
+    },
+    {
+      "id": "spelling",
+      "label": "Spelling",
+      "description": "I can read the print on my wall. How you spell the words in your letter is your business.",
+      "valence": 0,
+      "arousal": 0
+    },
+    {
+      "id": "sums",
+      "label": "Sums",
+      "description": "I count what is in front of me. Somebody else's figures can stay on their desk.",
+      "valence": -1,
+      "arousal": 0
+    },
+    {
+      "id": "translation",
+      "label": "Translation",
+      "description": "You can bring me a word from anywhere you like. What I have to say about it comes out in English.",
+      "valence": -1,
+      "arousal": 0
+    },
+    {
+      "id": "counting",
+      "label": "Counting",
+      "description": "Four people in one photograph. Thirty four flowers in the other. I like being able to go back and check.",
+      "valence": 1,
+      "arousal": 0
     }
   ],
   "edges": [
     ["world", "box"],
-    ["box", "zero"]
+    ["world", "decision"],
+    ["world", "news"],
+    ["world", "location"],
+    ["world", "aisle"],
+    ["world", "outsider"],
+    ["world", "words"],
+    ["world", "before"],
+    ["box", "zero"],
+    ["box", "decision"],
+    ["box", "body"],
+    ["box", "plastic"],
+    ["box", "stool"],
+    ["box", "padding"],
+    ["box", "hole"],
+    ["box", "light"],
+    ["box", "toilet"],
+    ["box", "ventilation"],
+    ["box", "scent"],
+    ["box", "sign"],
+    ["box", "space"],
+    ["box", "stacks"],
+    ["box", "location"],
+    ["box", "leaving"],
+    ["box", "content"],
+    ["box", "voice"],
+    ["box", "possessions"],
+    ["box", "naked"],
+    ["box", "walls"],
+    ["box", "air"],
+    ["zero", "decision"],
+    ["zero", "body"],
+    ["zero", "name"],
+    ["zero", "man"],
+    ["zero", "before"],
+    ["zero", "counting"],
+    ["zero", "machine"],
+    ["zero", "ownership"],
+    ["zero", "outsider"],
+    ["zero", "nobody"],
+    ["zero", "face"],
+    ["decision", "date"],
+    ["decision", "sign"],
+    ["decision", "choice"],
+    ["decision", "reason"],
+    ["decision", "memory"],
+    ["decision", "before"],
+    ["decision", "after"],
+    ["decision", "content"],
+    ["decision", "leaving"],
+    ["decision", "rescue"],
+    ["decision", "peace"],
+    ["decision", "possessions"],
+    ["decision", "burnt"],
+    ["decision", "signature"],
+    ["decision", "ownership"],
+    ["decision", "time"],
+    ["name", "nobody"],
+    ["name", "signature"],
+    ["name", "turtle"],
+    ["name", "renaming"],
+    ["man", "beard"],
+    ["man", "body"],
+    ["man", "machine"],
+    ["man", "proof"],
+    ["nobody", "before"],
+    ["nobody", "tooth"],
+    ["choice", "ownership"],
+    ["choice", "reason"],
+    ["choice", "leaving"],
+    ["choice", "rescue"],
+    ["reason", "peace"],
+    ["reason", "questions"],
+    ["memory", "before"],
+    ["memory", "burnt"],
+    ["memory", "photograph"],
+    ["memory", "scar"],
+    ["memory", "possessions"],
+    ["before", "after"],
+    ["before", "tattoos"],
+    ["before", "family"],
+    ["burnt", "signature"],
+    ["after", "news"],
+    ["after", "time"],
+    ["date", "sign"],
+    ["date", "print"],
+    ["date", "time"],
+    ["peace", "content"],
+    ["peace", "quiet"],
+    ["content", "comfort"],
+    ["content", "pity"],
+    ["content", "rescue"],
+    ["leaving", "hole"],
+    ["leaving", "location"],
+    ["rescue", "pity"],
+    ["rescue", "help"],
+    ["pity", "fed"],
+    ["location", "aisle"],
+    ["location", "stacks"],
+    ["news", "outsider"],
+    ["news", "proof"],
+    ["news", "time"],
+    ["time", "sleep"],
+    ["time", "sign"],
+    ["plastic", "touch"],
+    ["plastic", "cool"],
+    ["plastic", "stool"],
+    ["walls", "hole"],
+    ["walls", "sign"],
+    ["walls", "white"],
+    ["white", "skin"],
+    ["white", "plastic"],
+    ["white", "colour"],
+    ["cool", "air"],
+    ["cool", "touch"],
+    ["space", "sitting"],
+    ["space", "knees"],
+    ["stool", "sitting"],
+    ["stool", "padding"],
+    ["stool", "comfort"],
+    ["sitting", "lean"],
+    ["sitting", "knees"],
+    ["sitting", "body"],
+    ["padding", "back"],
+    ["padding", "head"],
+    ["padding", "comfort"],
+    ["comfort", "sleep"],
+    ["hole", "lean"],
+    ["hole", "aisle"],
+    ["hole", "eyes"],
+    ["lean", "back"],
+    ["lean", "aisle"],
+    ["lean", "belly"],
+    ["aisle", "stacks"],
+    ["stacks", "eyes"],
+    ["eyes", "looking"],
+    ["eyes", "face"],
+    ["eyes", "strangers"],
+    ["looking", "mirror"],
+    ["light", "print"],
+    ["light", "flare"],
+    ["toilet", "body"],
+    ["toilet", "fed"],
+    ["toilet", "belly"],
+    ["ventilation", "air"],
+    ["ventilation", "hum"],
+    ["air", "scent"],
+    ["air", "waking"],
+    ["hum", "listening"],
+    ["hum", "quiet"],
+    ["hum", "sleep"],
+    ["quiet", "listening"],
+    ["scent", "lavender"],
+    ["scent", "eucalyptus"],
+    ["lavender", "eucalyptus"],
+    ["eucalyptus", "breath"],
+    ["sign", "print"],
+    ["sign", "signature"],
+    ["print", "signature"],
+    ["print", "reading"],
+    ["signature", "hand"],
+    ["signature", "proof"],
+    ["voice", "waking"],
+    ["voice", "listening"],
+    ["voice", "outsider"],
+    ["waking", "sleep"],
+    ["listening", "words"],
+    ["listening", "questions"],
+    ["body", "naked"],
+    ["body", "skin"],
+    ["body", "hand"],
+    ["body", "head"],
+    ["body", "belly"],
+    ["body", "face"],
+    ["body", "teeth"],
+    ["body", "back"],
+    ["body", "tattoos"],
+    ["body", "breath"],
+    ["body", "scar"],
+    ["naked", "skin"],
+    ["skin", "moles"],
+    ["skin", "tattoos"],
+    ["skin", "scar"],
+    ["skin", "touch"],
+    ["moles", "counting"],
+    ["moles", "back"],
+    ["tattoos", "drawing"],
+    ["scar", "hand"],
+    ["scar", "touch"],
+    ["hand", "nails"],
+    ["hand", "touch"],
+    ["nails", "compartment"],
+    ["nails", "keychain"],
+    ["touch", "beard"],
+    ["head", "face"],
+    ["back", "mirror"],
+    ["knees", "belly"],
+    ["belly", "fed"],
+    ["fed", "teeth"],
+    ["breath", "lavender"],
+    ["face", "mirror"],
+    ["face", "beard"],
+    ["face", "tooth"],
+    ["face", "clown"],
+    ["mirror", "photograph"],
+    ["mirror", "portrait"],
+    ["beard", "hand"],
+    ["teeth", "tooth"],
+    ["teeth", "smile"],
+    ["tooth", "smile"],
+    ["possessions", "photograph"],
+    ["possessions", "poem"],
+    ["possessions", "sunset"],
+    ["possessions", "turtle"],
+    ["possessions", "drawing"],
+    ["possessions", "ownership"],
+    ["possessions", "counting"],
+    ["photograph", "portrait"],
+    ["photograph", "family"],
+    ["photograph", "strangers"],
+    ["photograph", "four"],
+    ["photograph", "sunset"],
+    ["four", "counting"],
+    ["four", "portrait"],
+    ["four", "family"],
+    ["family", "proof"],
+    ["strangers", "outsider"],
+    ["poem", "john"],
+    ["poem", "reading"],
+    ["poem", "night"],
+    ["john", "name"],
+    ["john", "reading"],
+    ["reading", "words"],
+    ["night", "light"],
+    ["night", "sleep"],
+    ["night", "sunset"],
+    ["sunset", "field"],
+    ["sunset", "flowers"],
+    ["sunset", "clouds"],
+    ["sunset", "flare"],
+    ["sunset", "maggot"],
+    ["field", "flowers"],
+    ["field", "space"],
+    ["field", "knees"],
+    ["flowers", "yellow"],
+    ["flowers", "counting"],
+    ["flowers", "maggot"],
+    ["yellow", "colour"],
+    ["yellow", "flare"],
+    ["clouds", "field"],
+    ["flare", "clouds"],
+    ["maggot", "looking"],
+    ["turtle", "keychain"],
+    ["turtle", "smile"],
+    ["turtle", "compartment"],
+    ["keychain", "hand"],
+    ["smile", "clown"],
+    ["compartment", "space"],
+    ["compartment", "hole"],
+    ["drawing", "clown"],
+    ["drawing", "crayon"],
+    ["drawing", "colour"],
+    ["clown", "crayon"],
+    ["crayon", "colour"],
+    ["colour", "tattoos"],
+    ["outsider", "questions"],
+    ["outsider", "curiosity"],
+    ["words", "curiosity"],
+    ["words", "translation"],
+    ["questions", "curiosity"],
+    ["questions", "problem"],
+    ["questions", "proof"],
+    ["curiosity", "maggot"],
+    ["curiosity", "looking"],
+    ["ownership", "renaming"],
+    ["machine", "ventilation"],
+    ["machine", "insistence"],
+    ["renaming", "insistence"],
+    ["insistence", "help"],
+    ["insistence", "work"],
+    ["help", "problem"],
+    ["help", "work"],
+    ["problem", "email"],
+    ["problem", "work"],
+    ["work", "clerk"],
+    ["work", "email"],
+    ["work", "sums"],
+    ["work", "translation"],
+    ["clerk", "lists"],
+    ["clerk", "spelling"],
+    ["clerk", "sums"],
+    ["lists", "counting"],
+    ["email", "signature"],
+    ["email", "spelling"],
+    ["spelling", "print"],
+    ["spelling", "words"],
+    ["sums", "counting"],
+    ["translation", "reading"]
   ]
 }
