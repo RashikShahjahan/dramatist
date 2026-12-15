@@ -3,7 +3,6 @@
 import argparse
 import asyncio
 import json
-import os
 import random
 from collections import Counter
 from pathlib import Path
@@ -11,8 +10,9 @@ from pathlib import Path
 import httpx2 as httpx
 
 import zero_benchmark as bench
+from endpoints import ROUTER
+from endpoints import Endpoint as ChatEndpoint
 
-ROUTER = "https://openrouter.ai/api/v1"
 QWEN = "qwen/qwen3.6-27b"
 
 
@@ -22,55 +22,13 @@ def save(path, value):
     tmp.replace(path)
 
 
-class Endpoint:
-    def __init__(self, client, url, model, role):
-        self.client, self.url, self.model = client, url.rstrip("/"), model
-        key_name = role.upper() + "_API_KEY"
-        key = os.environ.get(key_name)
-        if self.url == ROUTER:
-            key = key or os.environ.get("OPENROUTER_API_KEY")
-            if not key:
-                raise ValueError(f"Set OPENROUTER_API_KEY or {key_name} for {model}")
-        self.headers = {"Authorization": f"Bearer {key}"} if key else {}
-
+class Endpoint(ChatEndpoint):
     async def complete(self, messages, turns=None):
-        body = {
-            "model": self.model,
-            "messages": messages,
-            "max_tokens": max(2048, 128 * turns) if turns else 512,
-        }
-        if self.url == ROUTER:
-            body["reasoning"] = {"enabled": False}
-        if turns:
-            body["response_format"] = {"type": "json_object"}
-        for attempt in range(3):
-            try:
-                response = await self.client.post(
-                    self.url + "/chat/completions", headers=self.headers, json=body
-                )
-                response.raise_for_status()
-                choice = response.json()["choices"][0]
-                text = choice["message"]["content"]
-                if (
-                    choice.get("finish_reason") == "length"
-                    or not isinstance(text, str)
-                    or not text.strip()
-                ):
-                    raise ValueError(f"Empty or truncated output from {self.model}")
-                if turns:
-                    return bench.parse_scores(text, turns)
-                if "<|im_start|>" in text or "<|im_end|>" in text:
-                    raise ValueError("ChatML delimiter in partner message")
-                return text.strip()
-            except httpx.HTTPStatusError as exc:
-                if exc.response.status_code not in (408, 429) and exc.response.status_code < 500:
-                    raise
-                if attempt == 2:
-                    raise
-            except (httpx.TransportError, ValueError, KeyError, TypeError, IndexError):
-                if attempt == 2:
-                    raise
-            await asyncio.sleep(2**attempt)
+        return await super().complete(
+            messages,
+            max_tokens=max(2048, 128 * turns) if turns else 512,
+            parse_json=(lambda text: bench.parse_scores(text, turns)) if turns else None,
+        )
 
 
 async def conversation(path, case, turns, seed, target, partner, judge):

@@ -4,3 +4,5 @@ huggingface-hub==2.7.0
 tokenizers==0.23.3
 httpx2==2.18.1
 transformers==5.27.1
+numpy==2.5.5
+onnxruntime==1.32.0

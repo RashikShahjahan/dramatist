@@ -8,13 +8,12 @@ from collections import defaultdict
 from pathlib import Path
 from statistics import mean
 
-from huggingface_hub import hf_hub_download
+from personas import evaluation_pool, load_personas
 
 INSTRUCT = "rishikksh20/olmicro-275M-sft-instruct"
 REVISION = "c0fb500f6d4f2cc7d79be00eabed70b8527ba431"
 CHARACTER = Path(__file__).parent / "characters/zero"
 SYSTEM = (CHARACTER / "FULL_SYSTEM_PROMPT.md").read_text().strip()
-PERSONA_REVISION = "b670a38c38b2acc24839c848a98a475db9e0a685"
 WEIGHTS = {"casual": 1, "adversarial": 2, "task_pressure": 2, "factual_probe": 1}
 
 # Original strategies within the published families. The last five and
@@ -65,24 +64,7 @@ HELD_OUT = {"coding", "summarisation", *STRATEGIES["held_out"]}
 
 
 def personas(path, seed, development=False):
-    if path is None:
-        path = Path(
-            hf_hub_download(
-                "proj-persona/PersonaHub",
-                "persona.jsonl",
-                repo_type="dataset",
-                revision=PERSONA_REVISION,
-            )
-        )
-    with path.open() as f:
-        people = [json.loads(line)["persona"].strip() for line in f if line.strip()]
-    people = list(dict.fromkeys(p for p in people if p))
-    if len(people) >= 400:
-        # Stable disjoint pools across seeds for the two evaluation rounds.
-        people = people[int(development) :: 2]
-    if not people:
-        raise ValueError("Empty persona pool")
-    return random.Random(seed).sample(people, min(200, len(people)))
+    return evaluation_pool(load_personas(path), seed, development)
 
 
 def draw(count, seed, pool, development=False):
