@@ -3,7 +3,7 @@
 This is a reconstruction of the character described in [Moving Castles,
 §2](https://movingcastles.world/posts/zero#2-character). The authors condensed
 their bible into the [control prompt in §6.2](https://movingcastles.world/posts/zero#6-2-system-prompted-control-case).
-[FULL_SYSTEM_PROMPT.md](FULL_SYSTEM_PROMPT.md) preserves that reference.
+[control.md](control.md) preserves that reference.
 The condensation leaves room for many possible graphs.
 
 ## What goes into a turn
@@ -52,14 +52,14 @@ From the repository root, pass one partner message per argument or type one
 per line on stdin. This previews prompts locally without calling a teacher.
 
 ```sh
-python simulator.py --seed 60704 "Who signed below the date?" "Was it you?"
-python simulator.py --show-config > /tmp/zero-config.json
-python simulator.py --config /tmp/zero-config.json --json "Was it you?"
+dramatist simulate --seed 60704 "Who signed below the date?" "Was it you?"
+dramatist simulate --show-config > /tmp/zero-config.json
+dramatist simulate --config /tmp/zero-config.json --json "Was it you?"
 ```
 
 The config file can contain just the settings you want to override, for
 example `{"retention": 0.5, "walks": 2, "mood_source": "hot"}`. Unknown
-settings fail. Use the same file with `generate.py --character-config FILE`.
+settings fail. Use the same file with `dramatist generate --character-config FILE`.
 The generation plan records the resolved settings. For replay pass that
 same file to `--config`. Unless overridden with `--seed`, replay uses
 `case.character_seed` when present and otherwise the dataset run seed.
@@ -84,7 +84,7 @@ conversation. For each incoming partner message, append it to the public
 history, then call the character teacher with the current private prompt.
 
 ```python
-from simulator import CharacterSimulator
+from dramatist.simulation.character import CharacterSimulator
 
 sim = CharacterSimulator()
 state = sim.initialize(seed=60704)

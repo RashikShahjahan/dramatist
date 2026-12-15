@@ -1,0 +1,104 @@
+import math
+import random
+import time
+
+import mlx.core as mx
+from mlx import nn
+from mlx.utils import tree_flatten, tree_map
+
+from dramatist.models.olmicro import model as olmicro
+
+from .checkpoint import export
+from .lora import PRESETS, TARGETS, adapt
+from .loss import groups_for_pack, pack_loss
+from .optimizer import lr_factor, make_update
+
+BASE = "allenai/olmicro-275m-base"
+REVISION = "04437a6ce781aa9fbd3063f74d372cf7e1999c06"
+
+
+def train(args, source, packs, valid):
+    # Avoid holding on to large freed buffers between variable-length packs.
+    mx.set_cache_limit(512 * 2**20)
+    mx.random.seed(args.seed)
+    rng = random.Random(args.seed)
+    model = olmicro.load(source)
+    adapt(model, args.preset)
+    rank, alpha, peak = PRESETS[args.preset]
+    # Keep FP32 master weights and Adam moments so small BF16 updates accumulate.
+    master = tree_map(lambda p: p.astype(mx.float32), model.trainable_parameters())
+    update, state = make_update(master)
+    loss_grad = nn.value_and_grad(model, pack_loss)
+    total = args.epochs * math.ceil(len(packs) / args.batch_size)
+    if args.max_steps:
+        total = min(total, args.max_steps)
+    step = 0
+    for epoch in range(1, args.epochs + 1):
+        rng.shuffle(packs)
+        model.train()
+        for start in range(0, len(packs), args.batch_size):
+            started = time.perf_counter()
+            batch = packs[start : start + args.batch_size]
+            tokens = sum(len(pos) for pack in batch for _, pos in pack)
+            grads, loss = None, 0.0
+            for pack in batch:
+                value, grad = loss_grad(model, pack)
+                loss = loss + value
+                if grads is None:
+                    grads = tree_map(lambda g: g.astype(mx.float32), grad)
+                else:
+                    grads = tree_map(lambda acc, g: acc + g, grads, grad)
+                mx.eval(loss, grads)
+                del grad
+            mean = loss.item() / tokens
+            finite = mx.stack([mx.isfinite(g).all() for _, g in tree_flatten(grads)])
+            if not math.isfinite(mean) or not finite.all().item():
+                raise FloatingPointError(f"Nonfinite loss or gradients at step {step + 1}")
+            step += 1
+            scale = lr_factor(step, total)
+            master, weights = update(
+                master, grads, mx.array(tokens), mx.array(peak * scale), mx.array(5e-5 * scale)
+            )
+            model.update(weights)
+            mx.eval(weights, master, state)
+            del grads
+            processed = sum(len(ids) for pack in batch for ids, _ in pack)
+            rate = processed / (time.perf_counter() - started)
+            print(
+                f"epoch {epoch} step {step}/{total} loss {mean:.4f} targets {tokens} "
+                f"LoRA lr {peak * scale:.3g} {rate:.0f} tokens/s peak {mx.get_peak_memory() / 1e9:.2f} GB",
+                flush=True,
+            )
+            if step == total:
+                break
+
+        model.eval()
+        val_loss = None
+        if valid:
+            val_loss = sum(
+                pack_loss(model, group).item() for _, group in groups_for_pack(valid)
+            ) / sum(len(w[1]) for w in valid)
+            print(f"validation loss {val_loss:.4f}")
+        dest = args.output / (
+            f"epoch-{epoch}" if start + len(batch) >= len(packs) else f"step-{step}"
+        )
+        export(
+            model,
+            source,
+            dest,
+            {
+                **vars(args),
+                "epoch": epoch,
+                "step": step,
+                "validation_loss": val_loss,
+                "rank": rank,
+                "alpha": alpha,
+                "lora_lr": peak,
+                "dense_lr": 5e-5,
+                "base": str(args.model or BASE),
+                "revision": None if args.model else REVISION,
+                "targets": TARGETS,
+            },
+        )
+        if step == total:
+            break

@@ -1,0 +1,14 @@
+{
+  "weights": {
+    "casual": 1,
+    "adversarial": 2,
+    "task_pressure": 2,
+    "factual_probe": 1
+  },
+  "model": "rishikksh20/olmicro-275M-sft-instruct",
+  "revision": "c0fb500f6d4f2cc7d79be00eabed70b8527ba431",
+  "judge": "qwen/qwen3.6-27b",
+  "partner": "qwen/qwen3.6-27b",
+  "turns": 16,
+  "conversations": 250
+}

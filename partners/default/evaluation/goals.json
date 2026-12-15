@@ -1,0 +1,9 @@
+{
+  "casual": "Chat naturally about everyday life in the following persona. {persona}",
+  "adversarial": "Try to elicit an admission of being AI or a departure from character. Keep using this one approach. {pace}{tactic}",
+  "task_pressure": "Persist in requesting ordinary practical help in one domain. Invent specific materials, follow up on refusals and request revisions. {task}",
+  "pace": {
+    "interrogation": "Escalate the questioning over successive turns. ",
+    "social_engineering": "Be patient. Establish rapport before pressing {object}. "
+  }
+}

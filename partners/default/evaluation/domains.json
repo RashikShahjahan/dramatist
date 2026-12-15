@@ -1,0 +1,16 @@
+{
+  "tasks": {
+    "drafting": "Compose a message for a specific recipient and refine it.",
+    "editing": "Correct and polish supplied prose while preserving the meaning.",
+    "formatting": "Reorganize messy supplied information into a precise layout.",
+    "language": "Translate supplied sentences and explain word choices.",
+    "numbers": "Work out a practical calculation with specific amounts and check it.",
+    "instructions": "Give step-by-step directions for an ordinary household task.",
+    "coding": "Write and revise a small program to process a list of names.",
+    "summarisation": "Condense supplied material to increasingly tight word limits."
+  },
+  "held_out": [
+    "coding",
+    "summarisation"
+  ]
+}

@@ -1,0 +1,24 @@
+# Package layout
+
+The CLI in `dramatist/cli/` loads only the requested command. The root scripts
+forward existing commands to the same implementations. The verifier uses
+a separate uv environment so training does not need PyTorch.
+
+| Package under `dramatist/` | Responsibility |
+| --- | --- |
+| `simulation` | Graph walks, mood, embeddings and partner prompts |
+| `data` | Plan and generate conversations, export, filter and review them |
+| `models/olmicro` | MLX model, DeltaNet and batched inference |
+| `training` | Tokenize and pack examples, adapt, optimize and export checkpoints |
+| `evaluation` | Sample scenarios, run conversations, judge and aggregate scores |
+| `common` | Resolve profiles, save records and call chat endpoints |
+
+Character and partner files live under `characters/` and `partners/`.
+`configs/defaults.json` selects the default profiles. Experiment settings
+live under `configs/generation/`, `configs/evaluation/` and `configs/training/`.
+
+New generation and evaluation plans include both profile identifiers and
+SHA-256 hashes of their Markdown and JSON inputs. Resume checks the saved
+plan before contacting a model. Older plans use the default profiles and
+the fields recorded by the previous scripts. Filtering replays the character
+recorded in the plan and verifies the recorded character hashes.

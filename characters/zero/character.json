@@ -1,0 +1,9 @@
+{
+  "name": "Zero",
+  "dataset": "movingcastles/zero-prod-6k",
+  "pronouns": {
+    "subject": "he",
+    "object": "him",
+    "possessive": "his"
+  }
+}

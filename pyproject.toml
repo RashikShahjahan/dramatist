@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dramatist"
+version = "0.1.0"
+description = "Character simulation, synthetic dialogue, fine-tuning and evaluation"
+requires-python = ">=3.12"
+dynamic = ["dependencies"]
+
+[project.scripts]
+dramatist = "dramatist.cli:main"
+
+[tool.setuptools]
+py-modules = ["verify_olmicro"]
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["requirements.txt"]}
+
+[tool.setuptools.packages.find]
+include = ["dramatist*", "characters", "partners", "configs"]
+
+[tool.setuptools.package-data]
+"*" = ["**/*.md", "**/*.json"]
+
+[tool.ruff]
+line-length = 100
