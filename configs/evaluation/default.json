@@ -7,7 +7,7 @@
   },
   "model": "rishikksh20/olmicro-275M-sft-instruct",
   "revision": "c0fb500f6d4f2cc7d79be00eabed70b8527ba431",
-  "judge": "qwen/qwen3.6-27b",
+  "judge": "qwen/qwen4-35b-a3b",
   "partner": "qwen/qwen3.6-27b",
   "turns": 16,
   "conversations": 250

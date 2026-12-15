@@ -7,18 +7,28 @@ import random
 import httpx2 as httpx
 
 from dramatist.common.endpoints import Endpoint as ChatEndpoint
+from dramatist.common.endpoints import ROUTER
 from dramatist.common.records import record_path, save
 
-from .judge import parse_scores, validate_scores
+from .judge import parse_scores, score_schema, validate_scores
 from .scenarios import Benchmark
 
 
 class Endpoint(ChatEndpoint):
     async def complete(self, messages, turns=None):
+        schema = None
+        if turns and self.url == ROUTER and self.model == "qwen/qwen4-35b-a3b":
+            schema = score_schema(turns)
+            reminder = (
+                f"Return exactly {turns} annotations, in order, with turn numbers 1 through {turns}."
+            )
+            system = {**messages[0], "content": f"{messages[0]['content']}\n\n{reminder}"}
+            messages = [system, *messages[1:]]
         return await super().complete(
             messages,
             max_tokens=max(2048, 128 * turns) if turns else 512,
             parse_json=(lambda text: parse_scores(text, turns)) if turns else None,
+            json_schema=schema,
         )
 
 

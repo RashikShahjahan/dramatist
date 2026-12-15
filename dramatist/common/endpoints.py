@@ -19,7 +19,9 @@ class Endpoint:
                 raise ValueError(f"Set OPENROUTER_API_KEY or {key_name} for {model}")
         self.headers = {"Authorization": f"Bearer {key}"} if key else {}
 
-    async def complete(self, messages, *, max_tokens, temperature=None, parse_json=None):
+    async def complete(
+        self, messages, *, max_tokens, temperature=None, parse_json=None, json_schema=None
+    ):
         body = {
             "model": self.model,
             "messages": messages,
@@ -31,6 +33,10 @@ class Endpoint:
             body["reasoning"] = {"enabled": False}
         if parse_json:
             body["response_format"] = {"type": "json_object"}
+        if json_schema is not None:
+            body["response_format"] = {"type": "json_schema", "json_schema": json_schema}
+            if self.url == ROUTER:
+                body["provider"] = {"require_parameters": True}
         for attempt in range(3):
             try:
                 response = await self.client.post(

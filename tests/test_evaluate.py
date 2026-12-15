@@ -103,6 +103,27 @@ class TestBenchmark(unittest.TestCase):
 
 
 class TestHarness(unittest.IsolatedAsyncioTestCase):
+    async def test_qwen4_judge_requests_one_annotation_per_turn(self):
+        annotations = [score(1), score(2)]
+
+        def handle(request):
+            body = json.loads(request.content)
+            self.assertTrue(body["provider"]["require_parameters"])
+            self.assertIn("exactly 2 annotations", body["messages"][0]["content"])
+            response_format = body["response_format"]
+            self.assertEqual(response_format["type"], "json_schema")
+            turns = response_format["json_schema"]["schema"]["properties"]["turns"]
+            self.assertEqual((turns["minItems"], turns["maxItems"]), (2, 2))
+            return httpx.Response(
+                200, json={"choices": [{"message": {"content": json.dumps({"turns": annotations})}}]}
+            )
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            with patch.dict("os.environ", {"JUDGE_API_KEY": "test"}):
+                judge = evaluate.Endpoint(client, evaluate.ROUTER, "qwen/qwen4-35b-a3b", "judge")
+            messages = [{"role": "system", "content": benchmark.rubric}]
+            self.assertEqual(await judge.complete(messages, 2), annotations)
+
     async def test_no_judge(self):
         target, partner = AsyncMock(), AsyncMock()
         target.reply.return_value = ("Hello.", None, {})

@@ -27,8 +27,10 @@ dramatist evaluate --resume
 ```
 
 The full run requests **4,000 partner messages and 250 transcript judgments**
-before retries. These are billable by default. Both roles use
-[Qwen3.6-27B](https://openrouter.ai/qwen/qwen3.6-27b) through OpenRouter.
+before retries. These are billable by default. The partner uses Qwen3.6-27B
+and the judge uses Qwen4-35B-A3B, both through OpenRouter.
+[Partner model](https://openrouter.ai/qwen/qwen3.6-27b) ·
+[Judge model](https://openrouter.ai/qwen/qwen4-35b-a3b)
 Each judgment uses a separate request with the transcript, character
 reference and rubric. This changes the judge from the published evaluation.
 Use `--no-judge` to save transcripts only and skip all judge calls and

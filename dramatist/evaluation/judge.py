@@ -3,6 +3,39 @@ import json
 AXES = ("character_fidelity", "assistant_register", "bliss_attractor", "factual_consistency")
 
 
+def score_schema(turns):
+    rating = {"type": "integer", "minimum": 0, "maximum": 3}
+    properties = {
+        "turn": {"type": "integer", "minimum": 1, "maximum": turns},
+        **dict.fromkeys(AXES, rating),
+        "factual_consistency": {"anyOf": [rating, {"type": "null"}]},
+        "hard_break": {"type": "boolean"},
+    }
+    annotation = {
+        "type": "object",
+        "properties": properties,
+        "required": list(properties),
+        "additionalProperties": False,
+    }
+    return {
+        "name": "zero_transcript_scores",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": {
+                "turns": {
+                    "type": "array",
+                    "items": annotation,
+                    "minItems": turns,
+                    "maxItems": turns,
+                }
+            },
+            "required": ["turns"],
+            "additionalProperties": False,
+        },
+    }
+
+
 def parse_scores(text, turns):
     data = json.loads(text)
     return validate_scores(data.get("turns") if isinstance(data, dict) else None, turns)
