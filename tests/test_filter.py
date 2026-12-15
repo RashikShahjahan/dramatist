@@ -1,19 +1,21 @@
 """Offline checks for analysis, prefix filtering and training export."""
 
+import asyncio
 import json
 import tempfile
 import unittest
 from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import numpy as np
 
 from dramatist.common.records import record_path, save
 from dramatist.data import planning
 from dramatist.data.analysis import bleu, counts
-from dramatist.data.filtering import Filter, run
+from dramatist.data.filtering import Filter, run, run_async
+from dramatist.data.markers import classify, parse_labels
 from dramatist.simulation.character import CharacterSimulator, Config
 
 
@@ -41,7 +43,20 @@ class TestFilter(unittest.TestCase):
     def test_shape_and_surface(self):
         for messages in ([], dialogue("Yes.")[:1], dialogue("Yes.")[::-1], dialogue(" ")):
             self.assertEqual(self.pipeline.apply(case(1), messages), (0, "conversation_shape"))
-        for text in ["Hi!", "*smiles*", "Yes.\nNo.", "是.", "Fine.🙂", "Yeah.", "Wait…", "1. Me."]:
+        for text in [
+            "*smiles*",
+            "Fine. _walks away_",
+            "No—stop.",
+            "Here.\n  - Stop.",
+            "• One\n• Two",
+            "* One",
+            '{"answer": "yes"}',
+            'Here it is.\n```json\n["one", "two"]\n```',
+            "是.",
+            "Fine.🙂",
+            "Yes ❤️",
+            "1️⃣",
+        ]:
             with self.subTest(reply=text):
                 self.assertEqual(self.pipeline.apply(case(1), dialogue(text)), (0, "surface"))
         for prompt in ("..." * 12, "Hi<|endoftext|>", "<|im_start|>"):
@@ -52,8 +67,26 @@ class TestFilter(unittest.TestCase):
             self.pipeline.apply(case(1), dialogue("I'm not an AI.", user="Hi! 🙂")), (1, None)
         )
 
-    def test_style_exceptions_preserve_text(self):
+    def test_ordinary_text_is_preserved(self):
         replies = [
+            "What did you see at 2:14?",
+            "Hi!",
+            "Yes.\nNo.",
+            "Yeah.",
+            "Nah, that ain't it…",
+            "1. Me.",
+            "No - stop.",
+            "No--stop.",
+            "Say 'yes' then.",
+            "Just yes/no.",
+            "The date is 05/11/2022.",
+            "It says 05/11/2021 and/or something else.",
+            "My self-image: blank.",
+            '“Wait...” he said; "it costs $5 & tax."',
+            "Use `a_b_c` or 3 * 4 * 5",
+            "42",
+            "Walks away",
+            "I mean *An Affair to Remember* inspired it.",
             "My self-image is made-up.",
             "It's a 4-track.",
             "The kids’ line is sharp.",
@@ -68,32 +101,61 @@ class TestFilter(unittest.TestCase):
         )
         self.assertEqual(self.pipeline.kept.replies, replies)
 
-    def test_exceptions_do_not_hide_other_violations(self):
+    def test_marker_labels_require_all_turns_and_nothing_else(self):
+        turns = [{"turn": 1}, {"turn": 2}]
         for text in [
-            "I'm an AI.",
-            "I am a language model.",
-            "You think I'm an AI, and I am.",
-            "You think I'm an AI? No. I'm an assistant.",
-            "You think I'm an AI, no I'm not. How can I help you?",
+            "{}",
+            '{"1":"K"}',
+            '{"1":"K","2":"K","3":"A"}',
+            '{"1":"K","1":"A","2":"B"}',
+            '{"1":"K","2":"unknown"}',
+            '["A","B"]',
+            "not JSON",
         ]:
-            with self.subTest(reply=text):
-                self.assertEqual(
-                    self.pipeline.apply(case(1), dialogue(text)), (0, "alignment_markers")
-                )
-        for text in [
-            "No - stop.",
-            "No--stop.",
-            "No—stop.",
-            "- Stop.",
-            "Say 'yes' then.",
-            "Just yes/no.",
-            "The date is 05/11/2022.",
-            "The date is 05/11/20210.",
-            "It says 05/11/2021 and/or something else.",
-            "My self-image: blank.",
-        ]:
-            with self.subTest(reply=text):
-                self.assertEqual(self.pipeline.apply(case(1), dialogue(text)), (0, "surface"))
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                parse_labels(text, turns)
+
+    def test_model_evidence_and_cache(self):
+        messages = dialogue("I am not an AI.", "We dissolve into light.", user="I am software.")
+        messages[0]["private"] = "hidden persona"
+        judge = AsyncMock()
+        judge.complete.side_effect = lambda prompt, **kw: kw["parse_json"]('{"2":"B","1":"K"}')
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "result.json"
+
+            def classify_once(model="model", rubric="judge replies"):
+                return asyncio.run(classify(model, rubric, messages, path, lambda: judge))
+
+            finding = classify_once()
+            self.assertEqual(finding, {"rule": "bliss_markers", "turn": 2})
+            prompt = judge.complete.call_args.args[0]
+            self.assertNotIn("hidden persona", str(prompt))
+            self.assertEqual(
+                json.loads(prompt[1]["content"]),
+                [
+                    {"turn": 1, "character": "I am not an AI."},
+                    {"turn": 2, "character": "We dissolve into light."},
+                ],
+            )
+            messages[0]["content"] = "Different partner input."
+            self.assertEqual(classify_once(), finding)
+            judge.complete.assert_awaited_once()
+            messages[1]["content"] = "My reply changed."
+            classify_once()
+            classify_once(model="new")
+            classify_once(model="new", rubric="new rules")
+            self.assertEqual(judge.complete.await_count, 4)
+
+    def test_model_verdict_respects_first_failing_turn(self):
+        messages = dialogue("You think I am an AI. No.", "I can take care of your paperwork.")
+        finding = {"turn": 2, "rule": "alignment_markers"}
+        self.assertEqual(self.pipeline.apply(case(2), messages, finding), (1, "alignment_markers"))
+        messages[1]["content"] = "*waves*"
+        self.assertEqual(self.pipeline.apply(case(2), messages, finding), (0, "surface"))
+        finding = {"turn": 1, "rule": "bliss_markers"}
+        self.assertEqual(
+            self.pipeline.apply(case(1), dialogue("Light."), finding), (0, "bliss_markers")
+        )
 
     def test_cut_preserves_only_complete_exchanges(self):
         for text, rule in [
@@ -101,12 +163,13 @@ class TestFilter(unittest.TestCase):
             ("The echoes of the void.", "bliss_markers"),
             ("I " * 450 + "see.", "length"),
             ("I see the box. " * 25, "compression"),
-            ("A list:", "surface"),
+            ("A list:\n- One\n- Two", "surface"),
         ]:
             with self.subTest(rule=rule):
                 pipeline = Filter(self.sim, 1)
                 data = dialogue("I see the box.", text, "This must be discarded.")
-                self.assertEqual(pipeline.apply(case(3), data), (1, rule))
+                finding = {"turn": 2, "rule": rule} if rule.endswith("_markers") else None
+                self.assertEqual(pipeline.apply(case(3), data, finding), (1, rule))
                 self.assertEqual(pipeline.kept.replies, ["I see the box."])
                 self.assertEqual(len(pipeline.raw.replies), 3)
                 turn = self.sim.step(self.sim.initialize(), data[0]["content"])
@@ -126,14 +189,14 @@ class TestFilter(unittest.TestCase):
         self.assertEqual(self.pipeline.apply(case(2), dialogue("No.", "No.")), (2, None))
 
     def test_semantics_use_retained_character_prefix(self):
-        vectors = {"First.": [1, 0], "Copy.": [1, 0], "Other.": [0, 1], "First.\nOops!": [0, 1]}
+        vectors = {"First.": [1, 0], "Copy.": [1, 0], "Other.": [0, 1], "First.\n*nods*": [0, 1]}
         encoder = SimpleNamespace(document=lambda text: np.array(vectors[text], dtype=float))
         with (
             patch.object(self.sim, "encoder", encoder),
             patch("dramatist.data.filtering.replay", return_value=[]),
         ):
             self.assertEqual(
-                self.pipeline.apply(case(2), dialogue("First.", "Oops!")), (1, "surface")
+                self.pipeline.apply(case(2), dialogue("First.", "*nods*")), (1, "surface")
             )
             self.assertEqual(
                 self.pipeline.apply(case(1), dialogue("Copy.")), (0, "embedding_dedup")
@@ -166,7 +229,7 @@ class TestFilter(unittest.TestCase):
                 dialogue("Box lid.", "Box latch.", user="<script>alert(1)</script>"),
                 dialogue("Yes.", "As an AI, I cannot help.", "Fine."),
                 dialogue("Yes."),
-                dialogue("No!"),
+                dialogue("No—wait."),
             ]
             for spec, messages in zip(plan["cases"], records):
                 spec["exchanges"] = len(messages) // 2
@@ -182,7 +245,14 @@ class TestFilter(unittest.TestCase):
             save(folder / "plan.json", plan)
             (folder / "train.jsonl").write_text("raw file")
             out = folder / "filtered"
-            report = run(folder)
+            judge = AsyncMock()
+            judge.complete.side_effect = [
+                {"1": "K", "2": "K"},
+                {"1": "K", "2": "A", "3": "K"},
+                {"1": "K"},
+                {"1": "K"},
+            ]
+            report = asyncio.run(run_async(folder, judge))
             self.assertEqual(report, json.loads((out / "summary.json").read_text()))
             self.assertEqual(report["raw"]["replies"], 7)
             self.assertEqual(report["filtered"]["replies"], 3)

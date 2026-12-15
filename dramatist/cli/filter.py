@@ -1,4 +1,4 @@
-"""Analyse and filter a completed generation run."""
+"""Filter a generation run. Uncached character replies go to OpenRouter for paid marker checks."""
 
 import argparse
 from pathlib import Path

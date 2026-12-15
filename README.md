@@ -28,6 +28,7 @@ dramatist evaluate --character zero --plan-only --output runs/eval/check
 Preview plans can download PersonaHub. Use `--personas FILE` for a local source.
 **Running generation or evaluation without `--plan-only` can incur API charges.**
 Use the same arguments with `--resume` to continue a preview.
+Filtering sends uncached character replies to OpenRouter for paid marker checks.
 
 | Task | Guide |
 | --- | --- |

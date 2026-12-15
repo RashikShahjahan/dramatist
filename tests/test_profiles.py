@@ -1,5 +1,6 @@
 """Offline checks across the CLI, profile loader and saved runs."""
 
+import asyncio
 import json
 import shutil
 import subprocess
@@ -7,9 +8,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 from dramatist.common.profiles import CHARACTER, PARTNER, read_json
 from dramatist.common.records import matches, record_path, save
+from dramatist.data.filtering import run_async
 from dramatist.evaluation.scenarios import Benchmark
 from dramatist.simulation.partner import Partner, Profile
 
@@ -72,7 +75,10 @@ class TestProfiles(unittest.TestCase):
         self.assertEqual(speaker.system, "Visitor with goal chat")
         messages = [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello."}]
         save(record_path(folder, case), {"case": case, "messages": messages * case["exchanges"]})
-        self.cli("filter", folder)
+        judge = AsyncMock()
+        judge.complete.return_value = {str(i + 1): "K" for i in range(case["exchanges"])}
+        asyncio.run(run_async(folder, judge))
+        self.cli("filter", folder)  # The CLI must reuse the cached verdict offline.
         self.assertIn("Mira", (folder / "filtered/review.html").read_text())
         (self.partner / "system.md").write_text("Changed")
         with self.assertRaises(subprocess.CalledProcessError):

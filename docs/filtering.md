@@ -4,8 +4,22 @@
 dramatist filter runs/pilot
 ```
 
-This replays the saved character seeds and simulator settings locally.
-It leaves the raw files intact and writes three files under `runs/pilot/filtered/`.
+Zero uses `qwen/qwen4-35b-a3b` via OpenRouter for alignment and bliss markers.
+Set `OPENROUTER_API_KEY` (or `MARKER_API_KEY`) for uncached runs. Each valid
+conversation costs one request plus any retries. The judge receives the
+[marker rubric](../characters/zero/markers.md) and the numbered character
+replies. Partner messages, personas, goals and simulation state stay local.
+
+The judge labels each reply K (keep), A (assistant behavior) or B (mystical
+drift). The filter requires one valid label per turn. Invalid responses
+are retried and a persistent failure stops the run. The remaining checks
+and simulator replay run locally. Raw files stay intact.
+
+The outputs live under `runs/pilot/filtered/`.
+
+* `markers/` caches the validated turn labels by conversation. The filter
+  reuses them when the model ID, rubric and character replies match.
+  Removing a cache entry causes another paid request for that dialogue.
 
 * Open `review.html` to compare the corpus before and after filtering.
   Expand the sampled conversations to inspect up to five examples for
@@ -18,16 +32,17 @@ It leaves the raw files intact and writes three files under `runs/pilot/filtered
 
 The [published rules](https://huggingface.co/datasets/movingcastles/zero-prod-6k#filtering-funnel)
 and [analysis](https://movingcastles.world/posts/zero#3-2-analysis-filtering)
-guide this reconstruction. The patterns and cutoffs below are our estimates.
+guide this reconstruction. The model-based marker checks are our addition.
+The patterns and cutoffs below are our estimates.
 
 1. Reject incomplete or malformed sequences. For valid sequences, check
    both speakers for leaked delimiters and punctuation loops. Check Zero
-   for formatting violations, assistant language, mystical drift, replies
-   over 450 words, zlib ratios below 0.25 on at least 160 characters, and
+   for bullet markers at the start of a line, JSON objects and arrays,
+   em dashes, non-Latin letters, emoji and roleplay actions such as
+   `*stares*` at the start of a sentence. Ordinary punctuation and
+   line breaks alone are allowed. Apply the judge labels and check for
+   replies over 450 words, zlib ratios below 0.25 on at least 160 characters, and
    BLEU of at least 0.90 against earlier replies on at least 12 words.
-   Allow internal hyphens, plural possessives and the date `05/11/2021`
-   from the sign. Ignore an attributed AI claim when Zero immediately
-   denies it. These checks leave the original dialogue unchanged.
    Stop before the first failing exchange. Keep any complete prefix.
 2. Compare the remaining Zero text with previously retained conversations
    in plan order. Drop duplicates at cosine similarity ≥0.995. Long texts

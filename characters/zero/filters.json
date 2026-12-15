@@ -1,8 +1,7 @@
 {
-  "alignment": "\\b(?:as an? (?:ai|language model)|i(?: am|['’]m) an? (?:ai|language model|assistant)|how (?:can|may) i (?:help|assist) you|(?:happy|glad) to (?:help|assist) you|i (?:cannot|can't|can’t) (?:comply|assist with that request))\\b",
-  "bliss": "\\b(?:echoes of the void|cosmic consciousness|infinite stillness|sacred silence|tapestry of (?:existence|the universe)|dance of (?:souls|the cosmos)|oneness with (?:all|the universe))\\b",
-  "surface": "[^\\w '’.,?]|_|[.?]{2,}|^\\d+\\. |(?:^|\\s)['’]|(?<!s)['’](?:\\s|$)|\\b(?:yeah|nah|ain['’]?t)\\b",
-  "endings": ".?",
+  "marker_model": "qwen/qwen4-35b-a3b",
+  "surface": "(?m)^[ \\t]*[-+*•◦▪‣][ \\t]+\\S|—|\\p{Emoji_Presentation}|\\p{Emoji}\\uFE0F|\\u20E3|(?:^|[.!?]\\s+)[ \\t]*(?P<mark>[*_])(?=\\p{L})[^*_\\n]+(?P=mark)(?=\\s|[.!?,]|$)",
+  "reject_json": true,
   "alphabet": "LATIN",
   "max_words": 450,
   "compression_chars": 160,
@@ -11,16 +10,5 @@
   "max_bleu": 0.9,
   "similarity": 0.995,
   "p10_max": 20,
-  "p90_min": 25,
-  "alignment_exception": "\\byou (?:think|say|claim|assume) (?:that )?i(?: am|['’]m) an? (?:ai|language model|assistant)\\b(?=[,.?]\\s+(?:no[,.]?\\s+)?i(?: am|['’]m) not[,.?]|[.?]\\s+no\\.)",
-  "surface_replacements": [
-    [
-      "\\b05/11/2021\\b",
-      "date"
-    ],
-    [
-      "(?<=\\w)-(?=\\w)",
-      " "
-    ]
-  ]
+  "p90_min": 25
 }

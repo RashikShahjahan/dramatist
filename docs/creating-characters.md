@@ -15,8 +15,8 @@ name becomes the value for `--character`. You can also pass an external path.
 4. Tune `simulation.json`. Length ranges and weights must align. Set
    `settings.initial_nodes` no higher than the number of nodes. The CLI
    config override takes just the fields inside `settings`.
-5. Review all the patterns and cutoffs in `filters.json`. Surface replacements
-   affect validation only. The original wording goes into training data.
+5. Review `marker_model` and the local checks in `filters.json`. Adapt
+   `markers.md` to the character while keeping the K, A and B label mapping.
 6. Replace `control.md` and the files under `evaluation/`. The control is
    the static baseline prompt. The judge uses the rubric with `{facts}` and
    `{control}` inserted. Keep the score keys and types in the rubric consistent
