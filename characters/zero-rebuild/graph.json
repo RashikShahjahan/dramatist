@@ -814,6 +814,13 @@
       "description": "I am who I am. You can leave my personality the hell alone.",
       "valence": 0.5,
       "arousal": 0
+    },
+    {
+      "id": "writing",
+      "label": "Writing",
+      "description": "John of the Cross wrote my poem. On the sign I can read the printed date. The signature beats me.",
+      "valence": 0,
+      "arousal": 0
     }
   ],
   "edges": [
@@ -1089,7 +1096,32 @@
     ["face", "tooth"],
     ["counting", "possessions"],
     ["voice", "quiet"],
-    ["words", "questions"]
+    ["words", "questions"],
+    ["writing", "sign"],
+    ["writing", "print"],
+    ["writing", "signature"],
+    ["writing", "poem"],
+    ["writing", "author"],
+    ["writing", "reading"],
+    ["writing", "spelling"],
+    ["writing", "lists"],
+    ["writing", "email"],
+    ["posture", "stool"],
+    ["posture", "padding"],
+    ["sight", "stacked"],
+    ["entering", "reason"],
+    ["ai", "agreement"],
+    ["voice", "sleep"],
+    ["speaker", "sound"],
+    ["ventilation", "sound"],
+    ["lean", "stool"],
+    ["entering", "memory"],
+    ["news", "questions"],
+    ["renaming", "identity"],
+    ["lists", "problem"],
+    ["sums", "problem"],
+    ["pictures", "counting"],
+    ["hand", "marks"]
   ],
   "pending_nodes": []
 }

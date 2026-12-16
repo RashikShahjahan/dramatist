@@ -1,6 +1,6 @@
 # Zero graph reconstruction
 
-[graph.json](graph.json) contains 116 nodes and 273 undirected links. It
+[graph.json](graph.json) contains 117 nodes and 298 undirected links. It
 preserves the first 65 node IDs and all 103 links from our manual review.
 The four largest hubs are box (23), Body (17), The Decision (12) and Zero
 (12). The degrees of Body and The Decision are estimates.
@@ -20,8 +20,8 @@ The descriptions of box and Zero are paraphrases.
 | Zero | 1 | 11 | 12 | 0 | +1 |
 
 The [coverage table in §3.2.2](https://movingcastles.world/posts/zero#3-2-analysis-filtering)
-also names The Decision, Body and Photograph. The other 110 labels, all
-local IDs, 271 links and 113 score pairs are our reconstruction.
+also names The Decision, Body and Photograph. The other 111 labels, all
+local IDs, 296 links and 114 score pairs are our reconstruction.
 
 Use the [control prompt](control.md) from
 [§6.2](https://movingcastles.world/posts/zero#6-2-system-prompted-control-case)
@@ -49,6 +49,7 @@ figure and the description of Zero's skin in paragraph 4.
 | §2, §2.1 and paragraph 1, identity | identity, name, human, nobody, independence, machine, assistant, ai, agreement, servant |
 | Paragraph 2, enclosure | light, walls, stool, padding, hole, toilet, ventilation, scent, lavender, eucalyptus, aisle, hum, room, cool, air, stacked, eyes |
 | Paragraph 2, sign and posture | sign, print, signature, reading, sitting, head, back, lean, posture, forward, looking |
+| §2 and paragraphs 2, 5 and 6, written material and tasks | writing |
 | Paragraph 3, choice and circumstances | decision, location, leaving, choice, reason, memory, news, entering, staying, elapsed, pity, rescue |
 | Paragraph 4, physical details | body, naked, skin, moles, tattoos, scar, hand, nails, belly, fed, face, beard, mirror, teeth, tooth, touch, marks, sight |
 | §2 and paragraph 5, possessions | possessions, ownership, photograph, pictures, poem, author, title, keychain, negazione, smile, compartment, drawing, clown, crayon, colours |
@@ -73,6 +74,9 @@ description supplies a factual claim.
   We removed the separate Four people node because Photograph already
   links to Face, Counting and Two photographs. Counting links quantities
   across the photographs, possessions and teeth.
+* Writing connects the sign, printed date and signature with the poem
+  and its author. Reading, Spelling, Lists and Email can also bring
+  writing to mind. Writing itself carries neutral scores.
 * Sleep can bring Sitting and Padding to mind. Zero's sleeping position
   is unspecified. Quiet recalls the ventilation hum without assigning
   him a preference for silence.
@@ -86,7 +90,7 @@ description supplies a factual claim.
 ## Reviewing mood
 
 The simulator counts each node with either coordinate nonzero as a mood
-anchor. This gives 81 anchors and 35 neutral nodes. Moving Castles reports
+anchor. This gives 81 anchors and 36 neutral nodes. Moving Castles reports
 81 anchors but does not identify them or give the selection rule.
 
 The Decision, Reason, Memory, Identity and Body stay at (0, 0). A choice
@@ -103,26 +107,55 @@ All such estimates can be reviewed independently of the facts.
 
 | Check | Valence | Arousal |
 | --- | ---: | ---: |
-| Mean across 116 nodes | −0.0302 | +0.0323 |
-| Mean across 1,801 pilot turns | −0.0060 | +0.0629 |
-| Mean across 3,775 additional turns | −0.0100 | +0.0788 |
+| Mean across 117 nodes | −0.0299 | +0.0321 |
+| Mean across 1,801 pilot turns | −0.0006 | +0.0506 |
+| Mean across 3,775 additional turns | −0.0088 | +0.0800 |
+| Mean across all 17,107 complete pilot turns | −0.0127 | +0.0707 |
 
 Our working tolerances around zero are ±0.05 for the graph and ±0.10 for
 the turn means. To reproduce the samples, sort the conversation files in
 `runs/zero-full-pilot` by filename, retain complete conversations and
 shuffle with Python's `random.Random(60704)`. Use the first 150 and the
 next 300 separately. Initialize each conversation with its saved
-`character_seed`, replay the user messages with the shared simulator
-settings and average the updated state over turns. The first sample rendered
-115 descriptions, missing only Lavender. The second rendered all 116.
-The replay measures simulated mood only.
-It does not generate or assess new replies.
+`character_seed`, replay the user messages with the rebuild's simulator
+settings and average the updated state over turns. Each sample rendered
+all 117 descriptions.
+The replay measures simulated mood only. It does not generate or assess
+new replies.
+
+### Mood diversity
+
+The first 450 conversations visited 40 of the 64 cells in the
+[coverage grid](../../dramatist/data/analysis.py). Across all 1,357
+complete pilot conversations, that rose to 51. The opening turn alone
+visited 48. From turn six onward, the same conversations visited 31 cells.
+
+The table compares the same messages and saved seeds while varying
+`mood_inertia` in memory. On turns with mood anchors, this setting is the
+share of the previous mood retained. Late turns are Zero's sixth reply
+onward in each conversation, totalling 10,322 turns. The central prompt
+uses “even tempered” and “alert” when both scores lie within ±0.2. A
+reversal crosses directly between the two opposite prompt labels on
+either axis on consecutive late turns in the same conversation.
+
+| Inertia | Late cells visited | Central prompt on late turns | Reversals | Mean late valence | Mean late arousal |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0.75 | 25 | 60.6% | 0.00% | −0.0124 | +0.0756 |
+| 0.65 (current) | 31 | 53.8% | 0.14% | −0.0125 | +0.0798 |
+| 0.50 | 36 | 45.0% | 1.38% | −0.0131 | +0.0815 |
+
+Repeating the comparison with four additional seed sets gave 25–29 late
+cells at 0.75 and 31–34 at 0.65 across all five runs. Each repeat added
+a multiple of 1,000,000,007 to every saved seed. We chose 0.65 for
+broader late-turn coverage with fewer abrupt reversals than at 0.50.
+The effect on production teacher replies remains unverified.
 
 ## Preview
 
-This profile shares the original Zero profile's other files through
-relative symlinks. The [original graph](../zero/graph.json) stays
-available for saved runs.
+This profile has its own [simulation settings](simulation.json) and graph.
+The other character files use relative symlinks to the original Zero
+profile. The [original graph](../zero/graph.json) and its 0.75 inertia
+remain available for saved runs.
 
 ```sh
 dramatist simulate --character zero-rebuild --keywords-only "What is the box made of?"

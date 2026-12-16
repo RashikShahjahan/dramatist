@@ -1,1 +1,66 @@
-../zero/simulation.json
+{
+  "settings": {
+    "model": "sentence-transformers/all-MiniLM-L6-v2",
+    "revision": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
+    "max_length": 256,
+    "keywords_only": false,
+    "keyword_weight": 1.0,
+    "semantic_source": "both",
+    "semantic_floor": 0.3,
+    "semantic_ceiling": 0.75,
+    "uptake_threshold": 0.5,
+    "initial_nodes": 3,
+    "initial_activation": 0.25,
+    "initial_mood_std": 0.35,
+    "retention": 0.65,
+    "spread": 0.25,
+    "hot_threshold": 0.05,
+    "mood_gain": 0.5,
+    "mood_source": "walk",
+    "mood_inertia": 0.65,
+    "neutral_retention": 0.95,
+    "mood_threshold": 0.2,
+    "walks": 1,
+    "steps": 4,
+    "walk_temperature": 1.0
+  },
+  "lengths": [
+    [
+      1,
+      5
+    ],
+    [
+      6,
+      20
+    ],
+    [
+      25,
+      50
+    ],
+    [
+      60,
+      120
+    ],
+    [
+      150,
+      300
+    ]
+  ],
+  "weights": [
+    30,
+    30,
+    20,
+    10,
+    10
+  ],
+  "mood": [
+    "irritated",
+    "even tempered",
+    "content"
+  ],
+  "energy": [
+    "quiet",
+    "alert",
+    "restless"
+  ]
+}
