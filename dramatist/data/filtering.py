@@ -79,7 +79,8 @@ def violation(user, reply, grams, index, rules, finding):
         )
     ):
         return "surface"
-    size = grams[index][0].total()
+    # Punctuation-only replies have no unigrams.
+    size = grams[index][0].total() if grams[index] else 0
     if size > rules["max_words"]:
         return "length"
     if len(reply) >= rules["compression_chars"] and compression(reply) < rules["min_compression"]:

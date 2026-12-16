@@ -101,6 +101,12 @@ class TestFilter(unittest.TestCase):
         )
         self.assertEqual(self.pipeline.kept.replies, replies)
 
+    def test_punctuation_only_counts_as_zero_words(self):
+        replies = [".", "…", "...", "Still here.", "🙂"]
+        self.assertEqual(self.pipeline.apply(case(5), dialogue(*replies)), (4, "surface"))
+        self.assertEqual(self.pipeline.kept.replies, replies[:4])
+        self.assertEqual(self.pipeline.kept.report()["words"]["mean"], 0.5)
+
     def test_marker_labels_require_all_turns_and_nothing_else(self):
         turns = [{"turn": 1}, {"turn": 2}]
         for text in [
