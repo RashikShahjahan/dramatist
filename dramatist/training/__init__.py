@@ -1,7 +1,6 @@
 from .dataset import encode
-from .lora import adapt
 from .loss import pack_loss
 from .optimizer import lr_factor, make_update
-from .trainer import BASE, REVISION
+from .trainer import BASE, REVISION, prepare_model
 
-__all__ = ["BASE", "REVISION", "adapt", "encode", "lr_factor", "make_update", "pack_loss"]
+__all__ = ["BASE", "REVISION", "encode", "lr_factor", "make_update", "pack_loss", "prepare_model"]

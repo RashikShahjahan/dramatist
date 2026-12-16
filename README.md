@@ -2,10 +2,9 @@
 
 Simulate characters, generate and filter conversations, train an Olmicro model and evaluate it against a character profile. The bundled example is Zero.
 
-Train [Olmicro-275M Base](https://huggingface.co/allenai/olmicro-275m-base)
+Fine-tune all parameters of [Olmicro-275M Base](https://huggingface.co/allenai/olmicro-275m-base)
 on [Zero](https://huggingface.co/datasets/movingcastles/zero-prod-6k) with
-MLX-LM on Apple Silicon. Run A applies the [Moving Castles SFT recipe](https://movingcastles.world/posts/zero#supervised-learning)
-to the smaller backbone.
+MLX-LM on Apple Silicon.
 
 ## Setup
 
@@ -38,7 +37,7 @@ reward judge by default. Use `dramatist reinforce --plan-only` to preview the co
 | Inspect Zero and generate conversations | [Simulation and generation](docs/generation.md) |
 | Review and filter a run | [Corpus filtering](docs/filtering.md) |
 | Measure character fidelity | [Evaluation](docs/evaluation.md) |
-| Train a checkpoint | [Training and presets](docs/training.md) |
+| Train a checkpoint | [Full-parameter SFT](docs/training.md) |
 | Reinforce an SFT checkpoint | [Harvest prompts and run GRPO](docs/reinforcement.md) |
 | Compare prompting and training | [Mechanistic interpretability and steering](docs/interpretability.md) |
 | Benchmark or verify the MLX port | [Performance and tests](docs/performance.md) |

@@ -48,7 +48,7 @@ variables. The judge must support JSON object responses.
 * `--development` excludes five reserved strategies, coding and summarisation.
   With at least 400 unique personas, development and final pools are disjoint.
   Keep the final cases out of training. Reuse the seed and persona source to
-  compare a later run with `--model runs/A/epoch-3 --no-prompt --output runs/eval/A`.
+  compare a later run with `--model runs/sft/epoch-3 --no-prompt --output runs/eval/sft`.
   The same cases can lead to different follow-ups as the partner reacts.
 * Olmicro uses BF16 and [the published live settings](https://movingcastles.world/posts/zero#6-5-behaviour)
   of temperature 0.7, top-p 1, presence penalty 1.5 and up to 1,024 new tokens.

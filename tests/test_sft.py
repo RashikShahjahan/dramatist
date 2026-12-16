@@ -1,13 +1,24 @@
 """Offline checks. No model download or access to Zero required."""
 
+import json
+import tempfile
 import unittest
+from dataclasses import asdict
+from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import mlx.core as mx
+from mlx.utils import tree_flatten
 from mlx_lm.models.gated_delta import gated_delta_ops, normalize_qk
+from tokenizers import Tokenizer as HFTokenizer
+from tokenizers import models
 
 from dramatist import training as sft
+from dramatist.cli.train import main
 from dramatist.models.olmicro import model as olmicro
+from dramatist.training.checkpoint import export
+from tests import test_fast_paths
 
 
 class Tokenizer:
@@ -42,15 +53,70 @@ class TestSFT(unittest.TestCase):
         self.assertEqual(sft.lr_factor(5, 100), 1)
         self.assertLess(sft.lr_factor(100, 100), 0.001)
 
-    def test_dropout_replay(self):
-        layer = olmicro.ReplayDropout(0.5)
-        x = mx.ones((128,))
-        value, grad = mx.value_and_grad(
-            lambda x: mx.square(olmicro.checkpoint_block(layer, x)).sum()
-        )(x)
-        self.assertGreater(value.item(), 0)
-        self.assertEqual(grad.sum().item(), 2 * value.item())
-        self.assertTrue(mx.all((grad == 0) | (grad == 8)).item())
+    def test_full_sft_checkpoint(self):
+        mx.random.seed(17)
+        model = test_fast_paths.TestMetal.small_model()
+        model.freeze()
+        model.eval()
+        sft.prepare_model(model)
+        before = dict(tree_flatten(model.parameters()))
+        self.assertTrue(model.training)
+        self.assertEqual(before.keys(), dict(tree_flatten(model.trainable_parameters())).keys())
+        self.assertTrue(all(p.dtype == mx.bfloat16 for p in before.values()))
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "config.json").write_text(json.dumps(asdict(model.args)))
+            (root / "tokenizer_config.json").write_text("{}")
+            vocab = {"?": 0, "<|im_start|>": 1, "<|im_end|>": 2, "Hi": 3}
+            tok = HFTokenizer(models.WordLevel(vocab, unk_token="?"))
+            tok.add_special_tokens(["<|im_start|>", "<|im_end|>"])
+            tok.save(str(root / "tokenizer.json"))
+            export(model, root, root / "base", {})
+            row = {
+                "messages": [
+                    {"role": "user", "content": "Hello"},
+                    {"role": "assistant", "content": "Hi"},
+                ]
+            }
+            (root / "train.jsonl").write_text((json.dumps(row) + "\n") * 3)
+            argv = [
+                "train",
+                "--model",
+                str(root / "base"),
+                "--data",
+                str(root / "train.jsonl"),
+                "--output",
+                str(root / "out"),
+                "--epochs",
+                "1",
+                "--no-pack",
+                "--batch-size",
+                "2",
+                "--val-size",
+                "1",
+                "--learning-rate",
+                "0.001",
+            ]
+            with patch("sys.argv", argv):
+                main()
+            dest = root / "out/epoch-1"
+            metadata = json.loads((dest / "training.json").read_text())
+            self.assertEqual(metadata["method"], "full_sft")
+            self.assertEqual(metadata["learning_rate"], 0.001)
+            self.assertEqual(metadata["trainable_parameters"], sum(p.size for p in before.values()))
+            self.assertEqual(metadata["step"], 1)
+            self.assertGreater(metadata["validation_loss"], 0)
+            after = dict(tree_flatten(olmicro.load(dest).parameters()))
+            self.assertEqual(before.keys(), after.keys())
+            for key in (
+                "model.embed_tokens.weight",
+                "lm_head.weight",
+                "model.layers.0.mlp.up_proj.weight",
+                "model.layers.0.linear_attn.q_conv1d.weight",
+                "model.layers.1.self_attn.attn_gate.weight",
+            ):
+                self.assertFalse(mx.array_equal(before[key], after[key]).item(), key)
 
     def test_delta_forward_and_backward(self):
         mx.random.seed(123)

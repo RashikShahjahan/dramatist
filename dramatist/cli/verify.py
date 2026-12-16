@@ -10,7 +10,6 @@ import torch
 from huggingface_hub import snapshot_download
 from mlx import nn
 from mlx.utils import tree_flatten
-from mlx_lm.tuner.lora import LoRALinear
 from tokenizers import Tokenizer
 from transformers import AutoModelForCausalLM
 
@@ -123,29 +122,8 @@ def verify_bf16(model, ids, idx, logits):
 
 def verify_sft(model, ref, tok):
     """Compare the loss and all gradients for two packed conversations."""
-    mx.random.seed(123)
-    sft.adapt(model, "A")
-    model.set_dtype(mx.float32)
-    expected = {
-        "model.embed_tokens.weight": ref.model.embed_tokens.weight.requires_grad_(),
-        "lm_head.weight": ref.lm_head.weight.requires_grad_(),
-    }
-    # Keep MLX activation checkpointing on. Disable only dropout so the two
-    # frameworks compare the same function. Nonzero B exercises gradients of A.
-    for name, layer in model.named_modules():
-        if not isinstance(layer, LoRALinear):
-            continue
-        layer.dropout.eval()
-        layer.lora_b = 0.001 * mx.random.normal(layer.lora_b.shape)
-        a = torch.tensor(np.asarray(layer.lora_a), requires_grad=True)
-        b = torch.tensor(np.asarray(layer.lora_b), requires_grad=True)
-        expected[name + ".lora_a"] = a
-        expected[name + ".lora_b"] = b
-
-        def add_lora(module, args, output, a=a, b=b):
-            return output + (128 / 64) * ((args[0] @ a) @ b)
-
-        ref.get_submodule(name).register_forward_hook(add_lora)
+    sft.prepare_model(model, dtype=mx.float32)
+    expected = dict(ref.requires_grad_(True).named_parameters())
 
     conversations = [
         [
@@ -187,7 +165,10 @@ def verify_sft(model, ref, tok):
         raise AssertionError(expected.keys() ^ actual.keys())
     errors = {}
     for name, weight in expected.items():
-        errors[name] = relative_error(np.asarray(actual[name]), weight.grad.numpy())
+        grad = actual[name]
+        if name.endswith("conv1d.weight"):
+            grad = grad.swapaxes(1, 2)
+        errors[name] = relative_error(np.asarray(grad), weight.grad.numpy())
     worst = max(errors, key=errors.get)
     gap = abs(loss.item() - reference_loss.item()) / count
     print(

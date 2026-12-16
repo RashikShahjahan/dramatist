@@ -9,12 +9,18 @@ from mlx.utils import tree_flatten, tree_map
 from dramatist.models.olmicro import model as olmicro
 
 from .checkpoint import export
-from .lora import PRESETS, TARGETS, adapt
 from .loss import groups_for_pack, pack_loss
 from .optimizer import lr_factor, make_update
 
 BASE = "allenai/olmicro-275m-base"
 REVISION = "04437a6ce781aa9fbd3063f74d372cf7e1999c06"
+
+
+def prepare_model(model, dtype=mx.bfloat16):
+    """Enable full-parameter SFT, including the embedding and output tables."""
+    model.unfreeze()
+    model.set_dtype(dtype)
+    model.train()
 
 
 def train(args, source, packs, valid):
@@ -23,10 +29,11 @@ def train(args, source, packs, valid):
     mx.random.seed(args.seed)
     rng = random.Random(args.seed)
     model = olmicro.load(source)
-    adapt(model, args.preset)
-    rank, alpha, peak = PRESETS[args.preset]
+    prepare_model(model)
     # Keep FP32 master weights and Adam moments so small BF16 updates accumulate.
     master = tree_map(lambda p: p.astype(mx.float32), model.trainable_parameters())
+    count = sum(p.size for _, p in tree_flatten(master))
+    print(f"Full SFT, {count:,} trainable parameters", flush=True)
     update, state = make_update(master)
     loss_grad = nn.value_and_grad(model, pack_loss)
     total = args.epochs * math.ceil(len(packs) / args.batch_size)
@@ -55,10 +62,8 @@ def train(args, source, packs, valid):
             if not math.isfinite(mean) or not finite.all().item():
                 raise FloatingPointError(f"Nonfinite loss or gradients at step {step + 1}")
             step += 1
-            scale = lr_factor(step, total)
-            master, weights = update(
-                master, grads, mx.array(tokens), mx.array(peak * scale), mx.array(5e-5 * scale)
-            )
+            lr = args.learning_rate * lr_factor(step, total)
+            master, weights = update(master, grads, mx.array(tokens), mx.array(lr))
             model.update(weights)
             mx.eval(weights, master, state)
             del grads
@@ -66,7 +71,7 @@ def train(args, source, packs, valid):
             rate = processed / (time.perf_counter() - started)
             print(
                 f"epoch {epoch} step {step}/{total} loss {mean:.4f} targets {tokens} "
-                f"LoRA lr {peak * scale:.3g} {rate:.0f} tokens/s peak {mx.get_peak_memory() / 1e9:.2f} GB",
+                f"lr {lr:.3g} {rate:.0f} tokens/s peak {mx.get_peak_memory() / 1e9:.2f} GB",
                 flush=True,
             )
             if step == total:
@@ -91,13 +96,10 @@ def train(args, source, packs, valid):
                 "epoch": epoch,
                 "step": step,
                 "validation_loss": val_loss,
-                "rank": rank,
-                "alpha": alpha,
-                "lora_lr": peak,
-                "dense_lr": 5e-5,
+                "method": "full_sft",
+                "trainable_parameters": count,
                 "base": str(args.model or BASE),
                 "revision": None if args.model else REVISION,
-                "targets": TARGETS,
             },
         )
         if step == total:

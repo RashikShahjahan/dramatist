@@ -15,18 +15,12 @@ def lr_factor(step, total):
 
 def make_update(master):
     """Fuse normalization, AdamW and casting while keeping the moments in FP32."""
-    adapter_opt, dense_opt = [
-        optim.AdamW(0.0, weight_decay=0.0, bias_correction=True) for _ in range(2)
-    ]
-    optimizer = optim.MultiOptimizer(
-        [adapter_opt, dense_opt], [lambda name, _: name.endswith(("lora_a", "lora_b"))]
-    )
+    optimizer = optim.AdamW(0.0, weight_decay=0.0, bias_correction=True)
     optimizer.init(master)
     state = optimizer.state
 
-    def update(weights, grads, tokens, adapter_lr, dense_lr):
-        adapter_opt.learning_rate = adapter_lr
-        dense_opt.learning_rate = dense_lr
+    def update(weights, grads, tokens, learning_rate):
+        optimizer.learning_rate = learning_rate
         grads = tree_map(lambda g: g / tokens, grads)
         weights = optimizer.apply_gradients(grads, weights)
         return weights, tree_map(lambda p: p.astype(mx.bfloat16), weights)

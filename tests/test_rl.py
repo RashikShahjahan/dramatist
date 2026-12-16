@@ -37,6 +37,16 @@ def tokenizer():
 
 
 class TestRL(unittest.TestCase):
+    def test_dropout_replay(self):
+        layer = olmicro.ReplayDropout(0.5)
+        x = mx.ones((128,))
+        value, grad = mx.value_and_grad(
+            lambda x: mx.square(olmicro.checkpoint_block(layer, x)).sum()
+        )(x)
+        self.assertGreater(value.item(), 0)
+        self.assertEqual(grad.sum().item(), 2 * value.item())
+        self.assertTrue(mx.all((grad == 0) | (grad == 8)).item())
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

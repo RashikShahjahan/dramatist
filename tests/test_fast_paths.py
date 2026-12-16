@@ -219,22 +219,16 @@ class TestMetal(unittest.TestCase):
 class TestUpdate(unittest.TestCase):
     def test_compiled_adamw(self):
         mx.random.seed(7)
-        master = {"proj": {"lora_a": mx.ones((16, 4))}, "weight": mx.ones((128, 16))}
+        master = {"proj": {"weight": mx.ones((16, 4))}, "weight": mx.ones((128, 16))}
         update, state = sft.make_update(master)
         reference = master
-        adapter, dense = [
-            optim.AdamW(0.0, weight_decay=0.0, bias_correction=True) for _ in range(2)
-        ]
-        opt = optim.MultiOptimizer([adapter, dense], [lambda name, _: name.endswith("lora_a")])
+        opt = optim.AdamW(0.0, weight_decay=0.0, bias_correction=True)
         for step in range(1, 5):
             grads = tree_map(lambda p: mx.random.normal(p.shape), master)
             rate = 1e-4 / step
-            adapter.learning_rate = rate
-            dense.learning_rate = rate / 2
+            opt.learning_rate = rate
             reference = opt.apply_gradients(tree_map(lambda g, n=step + 3: g / n, grads), reference)
-            master, weights = update(
-                master, grads, mx.array(step + 3), mx.array(rate), mx.array(rate / 2)
-            )
+            master, weights = update(master, grads, mx.array(step + 3), mx.array(rate))
             mx.eval(master, weights, state)
             for name, actual in tree_flatten(master):
                 expected = dict(tree_flatten(reference))[name]
@@ -244,7 +238,7 @@ class TestUpdate(unittest.TestCase):
                         dict(tree_flatten(weights))[name], expected.astype(mx.bfloat16)
                     ).item()
                 )
-            self.assertEqual([s["step"].item() for s in state["states"]], [step, step])
+            self.assertEqual(state["step"].item(), step)
 
 
 if __name__ == "__main__":

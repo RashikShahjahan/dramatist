@@ -1,6 +1,6 @@
 # Reinforce a character checkpoint
 
-Start with a [merged SFT checkpoint](training.md) such as `runs/A/epoch-3`.
+Start with an [SFT checkpoint](training.md) such as `runs/sft/epoch-3`.
 The training loop runs locally on MLX. OpenRouter receives the character reference,
 the visible conversation history and each candidate reply. Set `OPENROUTER_API_KEY`
 in the environment for paid calls. Harvesting and the RL preview are offline.
@@ -13,8 +13,8 @@ transcript judgments before retries. For a pilot, add `--conversations 8 --turns
 Use `--resume` with the same arguments after an interruption.
 
 ```sh
-dramatist evaluate --model runs/A/epoch-3 --no-prompt --development --output runs/eval/A-dev
-dramatist harvest runs/eval/A-dev --output runs/A-prompts.json
+dramatist evaluate --model runs/sft/epoch-3 --no-prompt --development --output runs/eval/sft-dev
+dramatist harvest runs/eval/sft-dev --output runs/sft-prompts.json
 ```
 
 Harvest checks the plan, cases and per-turn annotations. It rejects final evaluations,
@@ -43,9 +43,9 @@ writes a plan with the model and prompt hashes, settings and rendered judge rubr
 The second command runs it and incurs up to eight initial judge requests plus retries.
 
 ```sh
-dramatist reinforce --model runs/A/epoch-3 --prompts runs/A-prompts.json \
+dramatist reinforce --model runs/sft/epoch-3 --prompts runs/sft-prompts.json \
   --steps 1 --max-tokens 128 --output runs/rl-pilot --plan-only
-dramatist reinforce --model runs/A/epoch-3 --prompts runs/A-prompts.json \
+dramatist reinforce --model runs/sft/epoch-3 --prompts runs/sft-prompts.json \
   --steps 1 --max-tokens 128 --output runs/rl-pilot --resume
 ```
 
@@ -59,13 +59,13 @@ The full run below starts from the SFT checkpoint. The default batch size counts
 per update use `--batch-size 32`, which costs 9,600 requests before retries.
 
 ```sh
-dramatist reinforce --model runs/A/epoch-3 --prompts runs/A-prompts.json --output runs/rl-A
+dramatist reinforce --model runs/sft/epoch-3 --prompts runs/sft-prompts.json --output runs/rl-sft
 ```
 
 Add `--resume` to continue a matching run. The trainer saves each successful judgment
 to the step JSON and atomically replaces `latest.safetensors` after each update.
 This file holds the FP32 adapter weights and AdamW state. The final merged checkpoint
-is `runs/rl-A/step-300/`. A run directory also contains the sampled text, token IDs,
+is `runs/rl-sft/step-300/`. A run directory also contains the sampled text, token IDs,
 behavior log probabilities, rewards, advantages and metrics. Treat it as training data.
 
 ## 3. Training details
@@ -105,8 +105,8 @@ Use the same evaluation seed and persona source for both checkpoints, without
 `--development`. Both commands incur evaluation charges.
 
 ```sh
-dramatist evaluate --model runs/A/epoch-3 --no-prompt --output runs/eval/A
-dramatist evaluate --model runs/rl-A/step-300 --no-prompt --output runs/eval/rl-A
+dramatist evaluate --model runs/sft/epoch-3 --no-prompt --output runs/eval/sft
+dramatist evaluate --model runs/rl-sft/step-300 --no-prompt --output runs/eval/rl-sft
 ```
 
 Compare hard breaks, fidelity, factual consistency and diversity. Because Qwen4

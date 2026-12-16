@@ -3,21 +3,15 @@ import shutil
 
 import mlx.core as mx
 from mlx.utils import tree_flatten
-from mlx_lm.tuner.lora import LoRALinear
 from tokenizers import Tokenizer
 
 TEMPLATE = """{% for m in messages %}{{ '<|im_start|>' + m['role'] + '\\n' + m['content'] + '<|im_end|>\\n' }}{% endfor %}{% if add_generation_prompt %}{{ '<|im_start|>assistant\\n' }}{% endif %}"""
 
 
 def export(model, source, dest, metadata):
-    """Merge a copy into HF layout so later epochs can keep training LoRA."""
+    """Write dense weights in Hugging Face layout without mutating the model."""
     dest.mkdir(parents=True, exist_ok=False)
     weights = dict(tree_flatten(model.parameters()))
-    for name, layer in model.named_modules():
-        if isinstance(layer, LoRALinear):
-            for key in ("linear.weight", "lora_a", "lora_b"):
-                del weights[f"{name}.{key}"]
-            weights[f"{name}.weight"] = layer.fuse().weight
     for name, weight in weights.items():
         if name.endswith("conv1d.weight"):
             weights[name] = weight.swapaxes(1, 2)
@@ -44,4 +38,4 @@ def export(model, source, dest, metadata):
         )
     )
     (dest / "training.json").write_text(json.dumps(metadata, default=str, indent=2))
-    print(f"Saved merged model to {dest}", flush=True)
+    print(f"Saved checkpoint to {dest}", flush=True)

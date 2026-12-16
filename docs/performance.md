@@ -1,7 +1,7 @@
 # M4 performance
 
 Run `dramatist benchmark` with the base checkpoint cached locally or pass
-`--model /path/to/olmicro`. It times BF16 backbone inference and preset A
+`--model /path/to/olmicro`. It times BF16 backbone inference and full SFT
 forward plus backward on synthetic windows with half the tokens supervised.
 Rates count all window tokens, excluding padding. Each measurement synchronizes
 MLX and reports the median after warmup. The training log also reports tokens
@@ -22,17 +22,17 @@ projections. Compare runs under similar system load and memory pressure.
 
 ## Checkpoints and tests
 
-Each epoch writes a merged Hugging Face checkpoint to
-`runs/<preset>/epoch-N/` (about 530 MiB). A mid-epoch stop writes `step-N/`.
+Each epoch writes a Hugging Face checkpoint to
+`runs/sft/epoch-N/` (about 530 MiB). A mid-epoch stop writes `step-N/`.
 The folder includes the tokenizer, ChatML template, training settings and
 the original AllenAI model files when present. Training never imports
 downloaded Python. These exports contain model weights only, without
-optimizer state. Load the merged weights for an MLX forward pass with
+optimizer state. Load the weights for an MLX forward pass with
 `from dramatist.models.olmicro import model as olmicro` and
-`olmicro.load(Path("runs/A/epoch-3"))`. Stock MLX-LM does not register Olmicro.
+`olmicro.load(Path("runs/sft/epoch-3"))`. Stock MLX-LM does not register Olmicro.
 
 Run `python -m unittest -v` for offline tests of multi-turn masking, window
-boundaries, scheduling, dropout replay, batched loss, chunked output projection,
+boundaries, scheduling, full SFT export, batched loss, chunked output projection,
 compiled AdamW and DeltaNet outputs and gradients across chunk boundaries.
 With repeated token IDs, the order of BF16 embedding gradient
 accumulation on Metal can vary between runs even with a fixed seed.
@@ -61,13 +61,12 @@ regression thresholds for this checkpoint and these inputs.
 | FP32 logits over the entire vocabulary | Maximum absolute difference below 0.002 |
 | BF16 MLX predictions versus FP32 PyTorch | Mean KL divergence below 0.02 nats |
 | FP32 mean assistant-token loss | Absolute difference below 1e-4 |
-| FP32 gradients of every trainable tensor in A | Relative L2 error below 0.001 per tensor |
+| FP32 gradients of all 192 parameter tensors | Relative L2 error below 0.001 per tensor |
 
 The forward pass checks every position through 257 tokens. At 4,096 tokens
 it checks all hidden states and samples logits at the start and both sides
 of each 64-token interval boundary, including the final token. The SFT check
-uses two synthetic conversations, one spanning a chunk boundary. It keeps
-activation checkpointing enabled, disables dropout for deterministic comparison
-and uses nonzero LoRA factors to exercise both gradients. The unit tests
-cover dropout replay separately. These checks cover the uncached SFT path.
+uses two synthetic conversations with activation checkpointing enabled.
+It compares gradients in the original AllenAI weight layout, including the
+transposed convolution kernels. These checks cover the uncached SFT path.
 They do not establish BF16 gradient parity or predict training quality.

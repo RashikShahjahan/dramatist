@@ -1,4 +1,4 @@
-"""Continuous batching for the local Olmicro control and merged SFT models."""
+"""Continuous batching for the local Olmicro control and SFT models."""
 
 import asyncio
 from pathlib import Path

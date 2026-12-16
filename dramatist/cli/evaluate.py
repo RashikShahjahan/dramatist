@@ -19,7 +19,7 @@ def main():
     profile_args(parser)
     parser.add_argument("--output", type=Path, default=Path("runs/eval/instruct"))
     parser.add_argument("--model", type=Path, help="Local Olmicro chat checkpoint")
-    parser.add_argument("--no-prompt", action="store_true", help="For a merged SFT model")
+    parser.add_argument("--no-prompt", action="store_true", help="For an SFT model")
     parser.add_argument("--personas", type=Path, help="Local PersonaHub persona.jsonl")
     parser.add_argument("--development", action="store_true", help="Exclude reserved attacks")
     parser.add_argument("--conversations", type=int, default=SETTINGS["conversations"])

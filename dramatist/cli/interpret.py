@@ -20,7 +20,7 @@ def main():
     prep.add_argument("--model", type=Path, help="Local Olmicro base checkpoint")
     prep.add_argument("--seed", type=int, default=42)
     ext = commands.add_parser("extract", parents=[common], help="Record response-token activations")
-    ext.add_argument("--sft", type=Path, help="Merged SFT checkpoint")
+    ext.add_argument("--sft", type=Path, help="SFT checkpoint")
     ext.add_argument("--rl", type=Path, help="Merged SFT+RL checkpoint")
     commands.add_parser("analyze", parents=[common], help="Compare activations and save directions")
     steering = commands.add_parser("steer", parents=[common], help="Run available interventions")

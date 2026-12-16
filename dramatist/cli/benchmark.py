@@ -39,10 +39,7 @@ def measure(name, fn, tokens, repeats):
 
 def profile(model, n, repeats):
     """Profile one instance of each major component, including input gradients."""
-    sft.adapt(model, "A")
-    for module in model.modules():
-        if isinstance(module, olmicro.ReplayDropout):
-            module._key = mx.random.key(42)
+    sft.prepare_model(model)
     x = mx.random.normal((1, n, model.args.hidden_size), dtype=mx.bfloat16)
     labels = mx.random.randint(0, model.args.vocab_size, (n // 2,))
     mx.eval(x, labels, model.parameters())
@@ -114,7 +111,7 @@ def main():
     for n in args.lengths:
         x = mx.array(window(n)[0])[None]
         measure(f"backbone {n}", lambda x=x: model.model(x), n, args.repeats)
-    sft.adapt(model, "A")
+    sft.prepare_model(model)
     mx.eval(model.parameters())
     grad = nn.value_and_grad(model, sft.pack_loss)
     for count, n in [(1, n) for n in args.lengths] + [(args.segments, args.lengths[0])]:

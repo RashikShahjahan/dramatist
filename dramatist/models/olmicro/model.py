@@ -163,6 +163,8 @@ class ReplayDropout(nn.Module):
 def checkpoint_block(layer, x, *, recompute=True):
     # Recomputing ordinary random dropout would change the backward pass.
     dropouts = [m for m in layer.modules() if isinstance(m, ReplayDropout)]
+    if not dropouts:
+        return checkpoint(layer)(x) if recompute else layer(x)
     keys = mx.random.randint(0, 2**31 - 1, (len(dropouts), 2), dtype=mx.uint32)
 
     def forward(h):

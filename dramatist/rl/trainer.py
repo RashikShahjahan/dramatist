@@ -18,9 +18,9 @@ from dramatist.common.profiles import read_json
 from dramatist.common.records import save
 from dramatist.models.olmicro import model as olmicro
 from dramatist.training.checkpoint import export
-from dramatist.training.lora import attach_lora
 from dramatist.training.optimizer import lr_factor
 
+from .lora import attach_lora, merge_lora
 from .loss import advantages, log_probs, loss
 from .rewards import repetition_penalty, score
 from .rollout import sample
@@ -202,6 +202,7 @@ async def train(args, prompts, tokenizer, judge, plan):
     dest = args.output / f"step-{args.steps}"
     if not dest.exists():
         policy.eval()
+        merge_lora(policy)
         with TemporaryDirectory(dir=args.output) as folder:
             tmp = Path(folder) / "merged"
             export(policy, args.model, tmp, {**plan, "step": args.steps})

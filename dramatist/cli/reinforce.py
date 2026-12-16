@@ -1,4 +1,4 @@
-"""Reinforce a merged Olmicro SFT checkpoint with judged GRPO completions."""
+"""Reinforce an Olmicro SFT checkpoint with judged GRPO completions."""
 
 import argparse
 import asyncio
@@ -87,7 +87,7 @@ def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter
     )
-    parser.add_argument("--model", required=True, type=Path, help="Merged SFT checkpoint")
+    parser.add_argument("--model", required=True, type=Path, help="SFT checkpoint")
     parser.add_argument("--prompts", required=True, type=Path, help="JSON from dramatist harvest")
     parser.add_argument("--output", type=Path, required=True, help="New RL run directory")
     parser.add_argument("--judge-url", default=ROUTER)

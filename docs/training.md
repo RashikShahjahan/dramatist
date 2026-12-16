@@ -1,8 +1,8 @@
-# Train
+# Full-parameter supervised fine-tuning
 
 ```sh
 hf auth login
-dramatist train --preset A
+dramatist train
 ```
 
 The Zero dataset is gated. Request access on its dataset page before using
@@ -24,30 +24,30 @@ conversations. Set the same `--val-size` across runs to evaluate on the same
 held-out conversations after each epoch. The split happens before windowing.
 `--model /path/to/olmicro` uses a local base checkpoint.
 
-## Presets
+The default output is `runs/sft`. Each completed epoch writes a standalone
+checkpoint such as `runs/sft/epoch-1`. A mid-epoch stop writes `step-N`.
+Earlier commands that used `--preset A` through `--preset D` should omit
+the preset and set `--output` for each experiment.
 
-| Preset | Rank | Alpha | LoRA peak LR | Embedding and head peak LR |
-| --- | ---: | ---: | ---: | ---: |
-| A | 64 | 128 | 5e-5 | 5e-5 |
-| B | 8 | 16 | 5e-5 | 5e-5 |
-| C | 8 | 16 | 1e-4 | 5e-5 |
-| D | 16 | 32 | 1e-4 | 5e-5 |
+## Training settings
 
-All presets use three epochs, 4,096-token sequences, one sequence per
-microbatch, 16 microbatches per update, 5% warmup then cosine decay,
-and seed 42. The final partial batch is retained. Gradients are normalized
-by the number of supervised tokens across the update. The model uses BF16
-with FP32 master weights, gradient accumulation and AdamW moments. Weight
-decay is zero. LoRA dropout is 0.05 and MLX-LM scale is alpha divided by rank.
+All 275,493,760 Olmicro parameters train together, including the attention
+and DeltaNet gates, convolutions, norms, embeddings and output head.
+Use `--learning-rate` to change the peak rate for the entire model.
 
-* Every block gets LoRA on Q, K, V, output and MLP gate, up and down projections.
-  Extra DeltaNet gates stay frozen. Both embedding and output matrices train in full.
+The [defaults](../configs/training/default.json) use a peak rate of 5e-5,
+three epochs, 4,096-token sequences, 16 sequences per update and seed 42.
+The learning rate warms up for 5% of updates and then follows cosine decay.
+The trainer accumulates one sequence at a time and retains the final partial
+batch. It normalizes gradients by the number of supervised tokens in the update.
+The model uses BF16 with FP32 master weights, gradient accumulation and AdamW
+moments. Weight decay is zero.
+
 * ChatML has no system prompt. Every assistant message and its end token
   contributes to loss. User text, headers and padding are excluded.
 * Packed conversations have independent attention and recurrent state. Windows
-  of similar length run as separate rows in one batch. This changes which
-  random dropout masks each window gets compared with older runs at the same
-  seed. Use `--no-pack` to count each window separately. Long conversations
+  of similar length run as separate rows in one batch.
+  Use `--no-pack` to count each window separately. Long conversations
   use up to 256 tokens of overlap for context. Each target is counted once.
 * `dramatist/models/olmicro/model.py` uses MLX-LM's loader and OLMo Hybrid components with Olmicro's
   normalization and gates. MLX-LM supplies SwiGLU, the gated RMSNorm,

@@ -8,7 +8,7 @@ uses a separate uv environment so training does not need PyTorch.
 | `simulation` | Graph walks, mood, embeddings and partner prompts |
 | `data` | Plan and generate conversations, export, filter and review them |
 | `models/olmicro` | MLX model, DeltaNet and batched inference |
-| `training` | Tokenize and pack examples, adapt, optimize and export checkpoints |
+| `training` | Pack conversations, fine-tune all parameters and export checkpoints |
 | `rl` | Harvest development prompts, sample and score replies, update LoRA with GRPO |
 | `evaluation` | Sample scenarios, run conversations, judge and aggregate scores |
 | `interpretability` | Measure residuals, compare directions and steer the base model |

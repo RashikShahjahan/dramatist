@@ -33,13 +33,13 @@ whether the model is playing the character.
 ## Add trained models to this run
 
 ```sh
-dramatist interpret extract --sft runs/A/epoch-3
+dramatist interpret extract --sft runs/sft/epoch-3
 dramatist interpret analyze
 dramatist interpret steer
 ```
 
 After reinforcement learning, add the merged descendant with
-`dramatist interpret extract --rl runs/rl-A/step-300` and rerun `analyze`.
+`dramatist interpret extract --rl runs/rl-sft/step-300` and rerun `analyze`.
 You can also supply both checkpoints to one extraction. RL contributes to the
 direction comparison. The published steering table uses the SFT and prompt
 directions only.

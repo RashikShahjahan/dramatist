@@ -28,7 +28,7 @@ The outputs live under `runs/pilot/filtered/`.
   graph nodes, mood anchors and the 8×8 mood grid. Malformed conversations
   count as rejections and are excluded from the raw reply statistics.
 * `train.jsonl` contains only the retained public exchanges. After review,
-  use `dramatist train --preset A --data runs/pilot/filtered/train.jsonl`.
+  use `dramatist train --data runs/pilot/filtered/train.jsonl`.
 
 The [published rules](https://huggingface.co/datasets/movingcastles/zero-prod-6k#filtering-funnel)
 and [analysis](https://movingcastles.world/posts/zero#3-2-analysis-filtering)
