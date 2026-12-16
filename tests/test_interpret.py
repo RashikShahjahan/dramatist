@@ -91,12 +91,12 @@ class TestInterpretMetal(unittest.TestCase):
         actual = inference.measure(model, [2, 4, 6], [8, 10])
         np.testing.assert_allclose(actual, np.asarray(expected), atol=1e-6)
         delta = mx.random.normal((64,))
-        view = inference.Steered(model, {0: delta})
         logits = model.lm_head(core.norm(model.layers[1](first + delta)))
-        cache = view.make_cache()
-        for left, right in ((0, 3), (3, 4), (4, 5)):
-            got = view(ids[:, left:right], cache)
-            self.assertTrue(mx.allclose(got, logits[:, right - 1 : right], atol=1e-4).item())
+        cache = model.make_cache()
+        with inference.steering(model, {0: delta}):
+            for left, right in ((0, 3), (3, 4), (4, 5)):
+                got = model(ids[:, left:right], cache)
+                self.assertTrue(mx.allclose(got, logits[:, right - 1 : right], atol=1e-4).item())
         self.assertTrue(mx.allclose(model(ids), model.lm_head(core.norm(last))).item())
 
     def test_partial_then_full_run(self):

@@ -75,6 +75,12 @@ includes every reply for inspection.
 
 ## What is measured
 
+Olmicro exposes each block output to TransformerLens as `blocks.i.hook_resid_post`.
+Extraction uses its activation cache, and steering uses scoped forward hooks.
+The model runs in MLX. Hooked blocks exchange CPU tensors with PyTorch, which
+adds synchronization during extraction and steered generation.
+[TransformerLens on GitHub](https://github.com/TransformerLensOrg/TransformerLens)
+
 1. **Prepare.** The [question sets](../configs/interpretability/questions.json)
    contain 200 extraction questions and 100 separate steering questions.
    The base answers the extraction questions once. We save the exact response
