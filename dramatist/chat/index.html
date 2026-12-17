@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Compare models · Dramatist</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+    <symbol id="logo" viewBox="0 0 32 32">
+      <path d="M3 10v12M9.5 5v22M16 10v12M22.5 3v26M29 10v12" stroke-width="3.7"/>
+    </symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="history" viewBox="0 0 24 24"><path d="M3 4v6h6M3.5 9a9 9 0 1 1 1 8M12 7v5l3 2"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-6 6M4 14v6h6m-6 0 6-6"/></symbol>
+    <symbol id="shrink" viewBox="0 0 24 24"><path d="M20 10h-6V4m0 6 6-6M10 20v-6H4m6 0-6 6"/></symbol>
+    <symbol id="base" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></symbol>
+    <symbol id="sft" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
+    <symbol id="rl" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M8 4a9 9 0 0 1 12 12l-1-4m1 4 3-3M16 20A9 9 0 0 1 4 8l1 4M4 8l-3 3"/></symbol>
+    <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></symbol>
+    <symbol id="send" viewBox="0 0 24 24"><path d="m5 11 7-7 7 7m-7-7v16" stroke-width="2.3"/></symbol>
+    <symbol id="stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5q0-2-2-2H5q-2 0-2 2v8q0 2 2 2"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="refresh" viewBox="0 0 24 24"><path d="M3 4v6h6M3.5 9a9 9 0 1 1 1 8"/></symbol>
+    <symbol id="spark" viewBox="0 0 24 24"><path d="M10 4q1 9 9 9-8 1-9 9-1-8-9-9 8 0 9-9ZM19 2v6m-3-3h6"/></symbol>
+    <symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></symbol>
+  </svg>
+  <header>
+    <div class="brand"><svg><use href="#logo"/></svg>Dramatist</div>
+    <span class="title">Model comparison</span>
+    <span id="status" role="status">Connecting</span>
+    <button id="past" disabled><svg><use href="#history"/></svg><span>History</span></button>
+    <button class="outline" id="new" disabled><svg><use href="#plus"/></svg>New chat</button>
+  </header>
+  <main>
+    <nav aria-label="Model"></nav>
+    <div id="panels"></div>
+    <section id="suggestions" aria-label="Suggested prompts">
+      <span><svg><use href="#spark"/></svg>Try asking</span>
+      <button>Who are you?</button>
+      <button>What's inside the box?</button>
+      <button>Tell me about your world.</button>
+    </section>
+    <button id="retry" hidden><svg><use href="#refresh"/></svg><span>Regenerate all</span></button>
+    <div id="notice" role="alert" hidden></div>
+    <form id="composer">
+      <textarea id="prompt" aria-label="Message all three models" placeholder="Message all three models…" rows="1"></textarea>
+      <div class="toolbar">
+        <div id="recipients" role="group" aria-label="Send to">
+          <button type="button" value="all" aria-pressed="true">All models</button>
+          <button type="button" value="base" class="base" aria-pressed="false">Base</button>
+          <button type="button" value="sft" class="sft" aria-pressed="false">SFT</button>
+          <button type="button" value="rl" class="rl" aria-pressed="false">RL</button>
+        </div>
+        <button id="settings" type="button" aria-label="Settings"><svg><use href="#sliders"/></svg><span>Settings</span></button>
+        <span id="summary"></span>
+        <span class="hint">Shift + Enter for a new line</span>
+        <button id="submit" aria-label="Send to all three models" disabled><svg><use href="#send"/></svg></button>
+      </div>
+    </form>
+  </main>
+  <dialog id="options" aria-labelledby="settings-title">
+    <form method="dialog">
+      <h2 id="settings-title">Generation settings<button type="button" aria-label="Close"><svg><use href="#close"/></svg></button></h2>
+      <p>All three models use the same settings and random seed for each message.</p>
+      <label>Temperature<input type="number" name="temperature" min="0" max="2" step="0.1" value="0.7" required></label>
+      <label>Presence penalty<input type="number" name="presence_penalty" min="-2" max="2" step="0.1" value="1.5" required></label>
+      <label>Max reply tokens<input type="number" name="max_tokens" min="1" max="1024" value="256" required></label>
+      <footer><button type="reset">Reset defaults</button><button class="primary">Save settings</button></footer>
+    </form>
+  </dialog>
+  <dialog id="archive" aria-labelledby="history-title">
+    <h2 id="history-title">Chat history<button aria-label="Close"><svg><use href="#close"/></svg></button></h2>
+    <p>Conversations are saved only in this browser.</p>
+    <div id="chats"></div>
+  </dialog>
+</body>
+</html>

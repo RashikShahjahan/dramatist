@@ -31,6 +31,29 @@ Filtering sends uncached character replies to OpenRouter for paid marker checks.
 Reinforcement learning sends each sampled reply and its history to a paid
 reward judge by default. Use `dramatist reinforce --plan-only` to preview the cost in requests.
 
+## Chat with Base, SFT and RL
+
+From the repository root, run `dramatist chat` and open
+[the comparison UI](http://127.0.0.1:8765). Inference runs locally on Metal.
+The defaults are the cached training revision of Olmicro 275M Base,
+`runs/zero-rebuild-sft/epoch-1` and `runs/zero-rebuild-rl-300/step-300`.
+For other local checkpoints, pass the SFT and merged RL folders, for example
+
+```sh
+dramatist chat --sft runs/sft/epoch-3 --rl runs/rl-sft/step-300
+```
+
+Use `--base PATH` to supply a local base folder or `--port PORT` to change the port.
+Choose **All models** to send the same message to all three with matching sampling
+settings and seed. Choose **Base**, **SFT** or **RL** to chat with one model until
+you change the selection. Each model sees only the messages sent to it and its own
+replies. Regenerate repeats the last turn for its original recipients.
+All three use ChatML without a
+system prompt. The raw Base model may continue the text or return an empty reply.
+History stays in the current browser. Press Ctrl+C in the terminal to stop the server.
+
+## Guides
+
 | Task | Guide |
 | --- | --- |
 | Add a character or partner | [Character files](docs/creating-characters.md) · [Partner files](partners/default/README.md) |
