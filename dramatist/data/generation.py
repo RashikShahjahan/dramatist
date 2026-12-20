@@ -5,7 +5,7 @@ from dataclasses import asdict
 
 import httpx2 as httpx
 
-from dramatist.common.endpoints import Endpoint
+from dramatist.common.endpoints import MISTRAL_5, ROUTER, Endpoint
 from dramatist.common.profiles import profiles
 from dramatist.common.records import record_path, save
 from dramatist.simulation import partner
@@ -16,6 +16,9 @@ from .planning import SAMPLING
 
 class Teacher(Endpoint):
     async def complete(self, messages):
+        if self.url == ROUTER and self.model in MISTRAL_5:
+            # Reasoning shares the completion budget with the visible reply.
+            return await super().complete(messages, **SAMPLING, retry_max_tokens=8192)
         return await super().complete(messages, **SAMPLING)
 
     @staticmethod

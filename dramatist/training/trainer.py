@@ -11,9 +11,9 @@ from dramatist.models.olmicro import model as olmicro
 from .checkpoint import export
 from .loss import groups_for_pack, pack_loss
 from .optimizer import lr_factor, make_update
+from .reference import BASE, REVISION, model_reference
 
-BASE = "allenai/olmicro-275m-base"
-REVISION = "04437a6ce781aa9fbd3063f74d372cf7e1999c06"
+__all__ = ["BASE", "REVISION", "prepare_model", "train"]
 
 
 def prepare_model(model, dtype=mx.bfloat16):
@@ -28,6 +28,7 @@ def train(args, source, packs, valid):
     mx.set_cache_limit(512 * 2**20)
     mx.random.seed(args.seed)
     rng = random.Random(args.seed)
+    base, revision = (str(args.model), None) if args.model else model_reference(args.size)
     model = olmicro.load(source)
     prepare_model(model)
     # Keep FP32 master weights and Adam moments so small BF16 updates accumulate.
@@ -98,8 +99,8 @@ def train(args, source, packs, valid):
                 "validation_loss": val_loss,
                 "method": "full_sft",
                 "trainable_parameters": count,
-                "base": str(args.model or BASE),
-                "revision": None if args.model else REVISION,
+                "base": base,
+                "revision": revision,
             },
         )
         if step == total:

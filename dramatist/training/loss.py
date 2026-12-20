@@ -3,23 +3,7 @@ import numpy as np
 from mlx import nn
 from mlx.nn.utils import checkpoint
 
-
-def groups_for_pack(pack):
-    """Batch similarly sized windows, bounding extra right padding to 12.5%."""
-    group = []
-    limit = length = 0
-    for window in sorted(pack, key=lambda w: len(w[0])):
-        # Short Metal vector attention has no backward pass.
-        size = max(64, len(window[0]) - 1)
-        if group and (size > limit or (len(group) + 1) * size > 4096):
-            yield length, group
-            group = []
-        if not group:
-            limit = size + size // 8
-        length = size
-        group.append(window)
-    if group:
-        yield length, group
+from .dataset import groups_for_pack
 
 
 def pack_loss(model, pack):

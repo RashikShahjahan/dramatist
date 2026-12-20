@@ -1,7 +1,6 @@
 """Check the MLX port against the pinned AllenAI PyTorch model on CPU."""
 
 import argparse
-import hashlib
 from pathlib import Path
 
 import mlx.core as mx
@@ -15,26 +14,18 @@ from transformers import AutoModelForCausalLM
 
 from dramatist import training as sft
 from dramatist.models.olmicro import model as olmicro
-
-HASHES = {
-    "configuration_olmicro.py": "c02d1b5b3c9981464e3e35fe146f297cbf43be3c5406fa7858d645e648bac966",
-    "modeling_olmicro.py": "52ca5783cbb2e2d0889dc0b09ab3629d83df81fb70b0f0da3d207f28112a06b1",
-    "config.json": "1900e8c4d0650adc1a522f3f1267f33dc3bab0c1dd3bd35e8d8e967861593b45",
-    "model.safetensors": "bb77306893c698ce69e17d66c6eb855da8766147bf6ecff74f2b5afdbe31ff9d",
-}
+from dramatist.training.reference import reference_hashes, verify_reference
 
 
 def load_models():
     path = Path(
         snapshot_download(
-            sft.BASE, revision=sft.REVISION, allow_patterns=[*HASHES, "tokenizer.json"]
+            sft.BASE,
+            revision=sft.REVISION,
+            allow_patterns=[*reference_hashes("275m"), "tokenizer.json"],
         )
     )
-    # Only the verification script executes the upstream Python implementation.
-    for name, digest in HASHES.items():
-        with (path / name).open("rb") as f:
-            if hashlib.file_digest(f, "sha256").hexdigest() != digest:
-                raise ValueError(f"Unexpected reference file {name}")
+    verify_reference(path, "275m")
     ref = (
         AutoModelForCausalLM.from_pretrained(
             path,

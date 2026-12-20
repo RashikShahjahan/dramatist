@@ -16,8 +16,19 @@ FILES = {
     "/app.js": ("app.js", "text/javascript"),
     "/art.js": ("art.js", "text/javascript"),
 }
-SFT = Path("runs/zero-rebuild-sft/epoch-1")
-RL = Path("runs/zero-rebuild-rl-300/step-300")
+SFT = Path("runs/zero-repaired-sft/epoch-1")
+RL = Path("runs/zero-repaired-rl-300/step-300")
+# The browser keys saved conversations by these labels. Keep the original pair accessible.
+LABELS = {
+    SFT: "Zero repaired · Epoch 1",
+    RL: "Zero repaired · Step 300",
+    Path("runs/zero-rebuild-sft/epoch-1"): "Zero · Epoch 1",
+    Path("runs/zero-rebuild-rl-300/step-300"): "Zero · Step 300",
+}
+
+
+def checkpoint_label(path):
+    return LABELS.get(path, "/".join(path.parts[-2:]))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -117,8 +128,8 @@ def main():
         server.worker = worker
         server.labels = {
             "base": args.base.name if args.base else "Olmicro 275M",
-            "sft": "Zero · Epoch 1" if args.sft == SFT else "/".join(args.sft.parts[-2:]),
-            "rl": "Zero · Step 300" if args.rl == RL else "/".join(args.rl.parts[-2:]),
+            "sft": checkpoint_label(args.sft),
+            "rl": checkpoint_label(args.rl),
         }
         print("Loading local checkpoints…", flush=True)
         server.models = {k: worker.submit(Checkpoint, path).result() for k, path in paths.items()}

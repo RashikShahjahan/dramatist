@@ -1,16 +1,10 @@
-import math
-
 import mlx.core as mx
 import mlx.optimizers as optim
 from mlx.utils import tree_map
 
+from .schedule import lr_factor
 
-def lr_factor(step, total):
-    """One-based step. Reach peak after warmup, decay toward zero."""
-    warmup = math.ceil(0.05 * total)
-    if step <= warmup:
-        return step / warmup
-    return 0.5 * (1 + math.cos(math.pi * (step - warmup) / (total - warmup + 1)))
+__all__ = ["lr_factor", "make_update"]
 
 
 def make_update(master):

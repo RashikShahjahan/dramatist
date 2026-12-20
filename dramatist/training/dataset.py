@@ -72,3 +72,21 @@ def read_data(path, tokenizer, args):
         f"{sum(len(p) for _, p in train):,} training targets, {len(valid)} validation windows"
     )
     return packs, valid
+
+
+def groups_for_pack(pack, budget=4096):
+    """Batch similarly sized windows, bounding extra right padding to 12.5%."""
+    group = []
+    limit = length = 0
+    for window in sorted(pack, key=lambda w: len(w[0])):
+        # Short Metal vector attention has no backward pass.
+        size = max(64, len(window[0]) - 1)
+        if group and (size > limit or (len(group) + 1) * size > budget):
+            yield length, group
+            group = []
+        if not group:
+            limit = size + size // 8
+        length = size
+        group.append(window)
+    if group:
+        yield length, group

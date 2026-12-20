@@ -62,3 +62,29 @@ and his current character prompt.
   vary. Once all cases finish, `train.jsonl` contains only alternating user
   and assistant messages. Keep the plan and conversation files alongside
   this raw export for analysis.
+
+## Compare Mistral 5 teachers
+
+Preview Nano and Flash as Zero with the same partner model, personas,
+attitudes, goal seeds and exchange counts. Each model gets its own run.
+
+```sh
+for model in nano flash; do
+  dramatist generate --character zero-rebuild --seed 60707 --conversations 16 \
+    --partner deepseek/deepseek-v4.1-flash-1214 \
+    --character-model "mistralai/mistral-5-$model" \
+    --output "runs/zero-mistral-$model" --plan-only
+done
+```
+
+Replace `--plan-only` with `--resume` for billable generation. Each run
+generates its own goals and dialogue, so the wording can diverge from
+the first message. To test Mistral as the partner, put the Mistral ID in
+`--partner`, fix `--character-model` and choose fresh output directories.
+
+Both Mistral 5 models require reasoning on OpenRouter. Dramatist requests
+low effort and excludes reasoning from the returned text. Reasoning still
+uses part of the initial 2,048-token budget. If a Mistral 5 teacher hits
+that limit, generation doubles the budget for the next attempt, up to
+8,192 tokens. Retries can increase cost. Only complete replies are saved.
+If retries run out, repeat the command with `--resume`.

@@ -3,7 +3,7 @@
 import json
 import tempfile
 import unittest
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -46,6 +46,16 @@ class TestSFT(unittest.TestCase):
         self.assertTrue(all(len(ids) <= 64 for ids, _ in windows))
         with self.assertRaises(ValueError):
             sft.encode(messages[1:], Tokenizer(), 64)
+
+    def test_grouped_query_attention(self):
+        args = replace(test_fast_paths.TestMetal.small_model().args, num_attention_heads=2)
+        grouped = olmicro.Attention(args)
+        expanded = olmicro.Attention(replace(args, num_key_value_heads=2))
+        expanded.update(grouped.parameters())
+        expanded.k_proj.weight = mx.tile(grouped.k_proj.weight, (2, 1))
+        expanded.v_proj.weight = mx.tile(grouped.v_proj.weight, (2, 1))
+        x = mx.random.normal((1, 65, args.hidden_size))
+        self.assertTrue(mx.allclose(grouped(x), expanded(x), atol=1e-5).item())
 
     def test_schedule(self):
         self.assertEqual(sft.lr_factor(1, 1), 1)

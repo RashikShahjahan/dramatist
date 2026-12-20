@@ -2,9 +2,10 @@
 
 Simulate characters, generate and filter conversations, train an Olmicro model and evaluate it against a character profile. The bundled example is Zero.
 
-Fine-tune all parameters of [Olmicro-275M Base](https://huggingface.co/allenai/olmicro-275m-base)
+Fine-tune [Olmicro](https://huggingface.co/allenai/olmicro-275m-base)
 on [Zero](https://huggingface.co/datasets/movingcastles/zero-prod-6k) with
-MLX-LM on Apple Silicon.
+MLX-LM on Apple Silicon or [PyTorch on a Modal GPU](docs/training.md#modal-gpu-training).
+Modal supports full SFT and LoRA for 275M, 450M, 810M, 1.4B and 2.7B.
 
 ## Setup
 
@@ -36,13 +37,15 @@ reward judge by default. Use `dramatist reinforce --plan-only` to preview the co
 From the repository root, run `dramatist chat` and open
 [the comparison UI](http://127.0.0.1:8765). Inference runs locally on Metal.
 The defaults are the cached training revision of Olmicro 275M Base,
-`runs/zero-rebuild-sft/epoch-1` and `runs/zero-rebuild-rl-300/step-300`.
-For other local checkpoints, pass the SFT and merged RL folders, for example
+`runs/zero-repaired-sft/epoch-1` and `runs/zero-repaired-rl-300/step-300`.
+The repaired pair has its own browser history. To reopen the original pair
+and its saved chats, run
 
 ```sh
-dramatist chat --sft runs/sft/epoch-3 --rl runs/rl-sft/step-300
+dramatist chat --sft runs/zero-rebuild-sft/epoch-1 --rl runs/zero-rebuild-rl-300/step-300
 ```
 
+Use `--sft PATH` and `--rl PATH` for other local SFT and merged RL checkpoints.
 Use `--base PATH` to supply a local base folder or `--port PORT` to change the port.
 Choose **All models** to send the same message to all three with matching sampling
 settings and seed. Choose **Base**, **SFT** or **RL** to chat with one model until
@@ -60,7 +63,7 @@ History stays in the current browser. Press Ctrl+C in the terminal to stop the s
 | Inspect Zero and generate conversations | [Simulation and generation](docs/generation.md) |
 | Review and filter a run | [Corpus filtering](docs/filtering.md) |
 | Measure character fidelity | [Evaluation](docs/evaluation.md) |
-| Train a checkpoint | [Full-parameter SFT](docs/training.md) |
+| Train a checkpoint | [Full-parameter SFT](docs/training.md) · [Moving Castles LoRA on Modal](docs/training.md#moving-castles-lora) |
 | Reinforce an SFT checkpoint | [Harvest prompts and run GRPO](docs/reinforcement.md) |
 | Compare prompting and training | [Mechanistic interpretability and steering](docs/interpretability.md) |
 | Benchmark or verify the MLX port | [Performance and tests](docs/performance.md) |

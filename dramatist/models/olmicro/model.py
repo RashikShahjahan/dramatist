@@ -1,4 +1,4 @@
-"""Olmicro-275M for MLX-LM, following AllenAI's modeling_olmicro.py.
+"""Olmicro for MLX-LM, following AllenAI's modeling_olmicro.py.
 
 The OLMo Hybrid projections and weight layout are shared. Olmicro adds
 peri-norm, gated NoPE attention, per-head QK norms and an embedding norm.
@@ -34,7 +34,8 @@ class ModelArgs(hybrid.ModelArgs):
             and not self.tie_word_embeddings
             and self.rope_theta is None
             and self.linear_num_value_heads == self.linear_num_key_heads
-            and self.num_attention_heads == self.num_key_value_heads
+            and self.num_key_value_heads > 0
+            and self.num_attention_heads % self.num_key_value_heads == 0
             and set(self.layer_types) <= {"linear_attention", "full_attention"}
         ):
             raise ValueError("Expected the untied NoPE Olmicro architecture")
@@ -100,8 +101,9 @@ class Attention(hybrid.Attention):
         b, t, _ = x.shape
         shape = (b, t, self.num_attention_heads, self.head_dim)
         q = self.q_norm(self.q_proj(x).reshape(shape))
-        k = self.k_norm(self.k_proj(x).reshape(shape)).swapaxes(1, 2)
-        v = self.v_proj(x).reshape(shape).swapaxes(1, 2)
+        kv_shape = (b, t, self.num_key_value_heads, self.head_dim)
+        k = self.k_norm(self.k_proj(x).reshape(kv_shape)).swapaxes(1, 2)
+        v = self.v_proj(x).reshape(kv_shape).swapaxes(1, 2)
         mask = hybrid.create_attention_mask(x, cache)
         if cache is not None:
             k, v = cache.update_and_fetch(k, v)

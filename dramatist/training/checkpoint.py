@@ -1,8 +1,6 @@
 import json
 import shutil
 
-import mlx.core as mx
-from mlx.utils import tree_flatten
 from tokenizers import Tokenizer
 
 TEMPLATE = """{% for m in messages %}{{ '<|im_start|>' + m['role'] + '\\n' + m['content'] + '<|im_end|>\\n' }}{% endfor %}{% if add_generation_prompt %}{{ '<|im_start|>assistant\\n' }}{% endif %}"""
@@ -10,12 +8,19 @@ TEMPLATE = """{% for m in messages %}{{ '<|im_start|>' + m['role'] + '\\n' + m['
 
 def export(model, source, dest, metadata):
     """Write dense weights in Hugging Face layout without mutating the model."""
+    import mlx.core as mx
+    from mlx.utils import tree_flatten
+
     dest.mkdir(parents=True, exist_ok=False)
     weights = dict(tree_flatten(model.parameters()))
     for name, weight in weights.items():
         if name.endswith("conv1d.weight"):
             weights[name] = weight.swapaxes(1, 2)
     mx.save_safetensors(str(dest / "model.safetensors"), weights, metadata={"format": "pt"})
+    write_metadata(source, dest, metadata)
+
+
+def write_metadata(source, dest, metadata):
     for name in (
         "config.json",
         "tokenizer.json",

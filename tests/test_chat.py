@@ -1,7 +1,9 @@
 import unittest
+from pathlib import Path
 from unittest.mock import Mock
 
 from dramatist.chat.comparison import MODELS, STOPS, compare, validate
+from dramatist.cli.chat import RL, SFT, checkpoint_label
 
 
 def conversation():
@@ -15,6 +17,17 @@ def conversation():
 
 
 class ChatTests(unittest.TestCase):
+    def test_checkpoint_labels_keep_repaired_and_original_history_separate(self):
+        self.assertEqual(SFT, Path("runs/zero-repaired-sft/epoch-1"))
+        self.assertEqual(RL, Path("runs/zero-repaired-rl-300/step-300"))
+        self.assertEqual(checkpoint_label(SFT), "Zero repaired · Epoch 1")
+        self.assertEqual(checkpoint_label(RL), "Zero repaired · Step 300")
+        self.assertEqual(checkpoint_label(Path("runs/zero-rebuild-sft/epoch-1")), "Zero · Epoch 1")
+        self.assertEqual(
+            checkpoint_label(Path("runs/zero-rebuild-rl-300/step-300")), "Zero · Step 300"
+        )
+        self.assertEqual(checkpoint_label(Path("runs/custom/epoch-2")), "custom/epoch-2")
+
     def test_single_recipient_only_runs_that_checkpoint(self):
         for name in MODELS:
             with self.subTest(name=name):

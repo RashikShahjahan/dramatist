@@ -6,6 +6,7 @@ import os
 import httpx2 as httpx
 
 ROUTER = "https://openrouter.ai/api/v1"
+MISTRAL_5 = {"mistralai/mistral-5-nano", "mistralai/mistral-5-flash"}
 
 
 class Endpoint:
@@ -20,7 +21,14 @@ class Endpoint:
         self.headers = {"Authorization": f"Bearer {key}"} if key else {}
 
     async def complete(
-        self, messages, *, max_tokens, temperature=None, parse_json=None, json_schema=None
+        self,
+        messages,
+        *,
+        max_tokens,
+        temperature=None,
+        parse_json=None,
+        json_schema=None,
+        retry_max_tokens=None,
     ):
         body = {
             "model": self.model,
@@ -30,7 +38,11 @@ class Endpoint:
         if temperature is not None:
             body["temperature"] = temperature
         if self.url == ROUTER:
-            body["reasoning"] = {"enabled": False}
+            if self.model in MISTRAL_5:
+                # Both endpoints require reasoning. Keep it out of the dialogue.
+                body["reasoning"] = {"effort": "low", "exclude": True}
+            else:
+                body["reasoning"] = {"enabled": False}
         if parse_json:
             body["response_format"] = {"type": "json_object"}
         if json_schema is not None:
@@ -44,13 +56,13 @@ class Endpoint:
                 )
                 response.raise_for_status()
                 choice = response.json()["choices"][0]
+                if choice.get("finish_reason") == "length":
+                    if retry_max_tokens is not None:
+                        body["max_tokens"] = min(2 * body["max_tokens"], retry_max_tokens)
+                    raise ValueError(f"Truncated output from {self.model}")
                 text = choice["message"]["content"]
-                if (
-                    choice.get("finish_reason") == "length"
-                    or not isinstance(text, str)
-                    or not text.strip()
-                ):
-                    raise ValueError(f"Empty or truncated output from {self.model}")
+                if not isinstance(text, str) or not text.strip():
+                    raise ValueError(f"Empty output from {self.model}")
                 if parse_json:
                     return parse_json(text)
                 return self.validate(text.strip())

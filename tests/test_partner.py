@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 
 import httpx2 as httpx
 
+from dramatist.common.endpoints import ROUTER
 from dramatist.common.records import record_path
 from dramatist.data import planning
 from dramatist.data.export import export
@@ -72,6 +73,37 @@ class TestPartner(unittest.TestCase):
 
 
 class TestGeneration(unittest.IsolatedAsyncioTestCase):
+    @patch.dict("os.environ", OPENROUTER_API_KEY="test")
+    @patch("asyncio.sleep", new_callable=AsyncMock)
+    async def test_mistral_5_reasoning_and_truncation_retries(self, sleep):
+        requests = []
+
+        def handle(request):
+            requests.append(json.loads(request.content))
+            cut = len(requests) <= 2
+            choice = {
+                "finish_reason": "length" if cut else "stop",
+                "message": {"reasoning": "Private", "content": "Partial" if cut else "Complete."},
+            }
+            return httpx.Response(200, json={"choices": [choice]})
+
+        low = {"effort": "low", "exclude": True}
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            for url, model, reasoning in [
+                (ROUTER, "mistralai/mistral-5-flash", low),
+                (ROUTER, "mistralai/mistral-5-nano", low),
+                (ROUTER, "qwen/qwen3-32b", {"enabled": False}),
+                ("http://localhost/v1", "mistralai/mistral-5-flash", None),
+            ]:
+                with self.subTest(url=url, model=model):
+                    requests.clear()
+                    teacher = Teacher(client, url, model, "partner")
+                    self.assertEqual(await teacher.complete([]), "Complete.")
+                    self.assertEqual(await teacher.complete([]), "Complete.")
+                    budgets = [2048, 4096, 8192, 2048] if reasoning == low else [2048] * 4
+                    self.assertEqual([r["max_tokens"] for r in requests], budgets)
+                    self.assertTrue(all(r.get("reasoning") == reasoning for r in requests))
+
     async def test_teacher_calls_resume_and_export(self):
         case = planning.draw(0, 42, ["Private persona"])
         case["exchanges"] = 2

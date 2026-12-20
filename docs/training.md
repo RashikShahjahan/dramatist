@@ -1,4 +1,4 @@
-# Full-parameter supervised fine-tuning
+# Supervised fine-tuning
 
 ```sh
 hf auth login
@@ -31,7 +31,7 @@ the preset and set `--output` for each experiment.
 
 ## Training settings
 
-All 275,493,760 Olmicro parameters train together, including the attention
+On the default 275M model, all 275,493,760 parameters train together, including the attention
 and DeltaNet gates, convolutions, norms, embeddings and output head.
 Use `--learning-rate` to change the peak rate for the entire model.
 
@@ -52,8 +52,92 @@ moments. Weight decay is zero.
 * `dramatist/models/olmicro/model.py` uses MLX-LM's loader and OLMo Hybrid components with Olmicro's
   normalization and gates. MLX-LM supplies SwiGLU, the gated RMSNorm,
   depthwise convolutions and the Metal DeltaNet kernel. Training uses
-  that same kernel in 128-token chunks with the original eight heads.
+  that same kernel in 128-token chunks with the configured head count.
   `delta.py` supplies its reverse-mode derivative in Python using built-in
   MLX matrix products and reductions. It saves FP32 states at chunk
   boundaries and reconstructs the intermediate updates during backpropagation.
   All Metal kernels come from MLX and MLX-LM.
+
+## Modal GPU training
+
+Run [train_modal.py](../train_modal.py) from the repository root. The launcher
+needs Python 3.12 and a few CPU packages. It works without MLX or local CUDA.
+
+```sh
+uv venv --python 3.12 runs/modal-env
+source runs/modal-env/bin/activate
+uv pip install --python "$VIRTUAL_ENV/bin/python" modal==1.7.1 huggingface-hub tokenizers numpy
+modal setup
+hf auth login
+python train_modal.py --plan-only --limit 8 --val-size 1
+```
+
+Use `--data PATH` for local JSONL to skip the gated dataset and HF login.
+The preview loads the pinned tokenizer and prepares the split locally.
+It does not launch a Modal job. Training sends the tokenized conversations
+to Modal, so only use data you can process there.
+
+**The following commands use paid GPU time.** Try a single update first,
+then use a fresh output path for a full run.
+
+```sh
+python train_modal.py --limit 8 --val-size 1 --batch-size 2 --max-steps 1 --output runs/check
+python train_modal.py --output runs/zero-modal
+modal volume get dramatist-sft runs/zero-modal/epoch-3 runs/zero-modal/epoch-3
+```
+
+Outputs are directories in the `dramatist-sft` Modal Volume. Each epoch or
+mid-epoch stop commits a standalone checkpoint in the same format as MLX.
+Use a new local destination for the download. Checkpoints omit optimizer state.
+
+The image caches the selected base model. The worker verifies the pinned
+AllenAI Python, config and weight hashes before loading the model code.
+It uses BF16, Flash Linear Attention for DeltaNet, PyTorch SDPA, and fused
+AdamW with FP32 master weights, accumulated gradients and optimizer state.
+Use `--size` on Modal or with local `dramatist train`. Local training also accepts
+`--model PATH` in place of `--size` for an existing checkpoint.
+
+The default is one A100-80GB. Set `DRAMATIST_GPU=H100` to switch GPUs.
+Full SFT uses up to 16384 padded tokens per microbatch on 275M and 450M.
+Larger models enable gradient checkpointing and default to one sequence
+length per microbatch. Increase `--micro-tokens` to batch more windows
+together or reduce it to save memory. It must cover at least one
+`--max-length` window. Compare tokens/s and peak allocated memory after
+the first few steps to exclude initial kernel compilation.
+
+### Moving Castles LoRA
+
+The Modal launcher adapts the [Zero SFT recipe in section 4.2](https://movingcastles.world/posts/zero#4-2-training)
+to all five [Olmicro base models](https://huggingface.co/allenai/olmicro-275m-base).
+Choose a size with `--size` and enable adapters with `--lora`. The default
+size is 275M. Omit `--lora` for full SFT at the selected size.
+
+| Size | Full SFT parameters | LoRA plus embeddings and head |
+| --- | ---: | ---: |
+| `275m` | 275,493,760 | 144,818,176 |
+| `450m` | 454,166,976 | 182,501,376 |
+| `810m` | 810,354,816 | 246,611,968 |
+| `1.4b` | 1,422,110,720 | 321,847,296 |
+| `2.7b` | 2,688,613,632 | 420,937,728 |
+
+After the Modal setup above, preview the split locally, then launch a
+paid run with a fresh output directory.
+
+```sh
+python train_modal.py --size 810m --lora --plan-only
+python train_modal.py --size 810m --lora --output runs/zero-810m-lora
+modal volume get dramatist-sft runs/zero-810m-lora/epoch-3 runs/zero-810m-lora/epoch-3
+```
+
+LoRA uses rank 64, alpha 128 and dropout 0.05. The input embeddings and
+output head train in full. Adapters target Q, K, V and output projections
+in both full attention and DeltaNet, plus the MLP gate, up and down projections.
+DeltaNet's extra gates, convolution weights and norms stay frozen.
+
+Defaults are three epochs, 4096 tokens per pack, 16 packs per update,
+peak LR 5e-5, 5% warmup, cosine decay, BF16 and gradient checkpointing.
+The trainer accumulates one pack at a time. Independent conversations
+within a pack can require multiple padded microbatches. Raising
+`--micro-tokens` above the sequence length allows batching across packs.
+Each export merges the adapters into a standalone Olmicro checkpoint
+without modifying the live training model.
