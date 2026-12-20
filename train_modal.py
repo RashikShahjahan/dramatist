@@ -1,5 +1,6 @@
 """Run SFT on a single Modal GPU from the repository root."""
 
+import hashlib
 import os
 from pathlib import Path
 
@@ -32,7 +33,10 @@ def run_training(args, packs, valid):
 
     args.output = Path("/outputs") / args.output
     volume.reload()
-    args.output.mkdir(parents=True, exist_ok=False)
+    if not args.resume:
+        args.output.mkdir(parents=True, exist_ok=False)
+    elif not (args.output / "recovery.pt").is_file():
+        raise FileNotFoundError(f"No recovery state in {args.output}")
     train(args, Path("/base"), packs, valid, volume.commit)
 
 
@@ -45,6 +49,8 @@ def main():
     base, revision = model_reference(args.size)
     print(f"{base} — {'LoRA' if args.lora else 'full'} SFT, {args.micro_tokens} microbatch tokens")
     source = Path(hf_hub_download(base, "tokenizer.json", revision=revision)).parent
+    with path.open("rb") as f:
+        args.data_sha256 = hashlib.file_digest(f, "sha256").hexdigest()
     packs, valid = prepare_data(args, path, source)
     if args.plan_only:
         return

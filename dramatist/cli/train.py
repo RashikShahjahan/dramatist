@@ -27,6 +27,18 @@ def parse_args(argv=None, *, modal=False):
     if modal:
         parser.set_defaults(model=None)
         parser.add_argument(
+            "--check-every",
+            type=int,
+            default=20,
+            help="Steps between recovery saves and validation checks (0 disables)",
+        )
+        parser.add_argument(
+            "--check-size", type=int, default=64, help="Held-out conversations per quick check"
+        )
+        parser.add_argument(
+            "--resume", action="store_true", help="Restore the latest recovery state in --output"
+        )
+        parser.add_argument(
             "--lora",
             action="store_true",
             help="Moving Castles LoRA with full embeddings and output head",
@@ -72,6 +84,8 @@ def parse_args(argv=None, *, modal=False):
     if args.val_size < 0 or any(n is not None and n < 1 for n in (args.limit, args.max_steps)):
         parser.error("Use nonnegative val-size and positive limit/max-steps")
     if modal:
+        if args.check_every < 0 or args.check_size < 1:
+            parser.error("Use nonnegative --check-every and positive --check-size")
         if args.output.is_absolute() or ".." in args.output.parts or not args.output.parts:
             parser.error("Use a relative output path inside the Modal volume")
         if args.micro_tokens is None:

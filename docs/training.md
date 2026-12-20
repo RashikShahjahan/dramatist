@@ -141,3 +141,29 @@ within a pack can require multiple padded microbatches. Raising
 `--micro-tokens` above the sequence length allows batching across packs.
 Each export merges the adapters into a standalone Olmicro checkpoint
 without modifying the live training model.
+
+### Validation and recovery on Modal
+
+With `--val-size 300`, the trainer checks a fixed sample of 64 held-out
+conversations every 20 optimizer steps. It includes all windows from each
+sampled conversation. Full validation runs only after the last update of
+each complete epoch. A flat or rising sample loss does not trigger it.
+Results go to `validation.json`
+in the run directory. These checks report loss without stopping training.
+
+```sh
+python train_modal.py --size 450m --lora --epochs 1 --character zero-rebuild --data runs/sft-repair/screened.jsonl \
+  --val-size 300 --check-every 20 --check-size 64 --output runs/zero-repaired-450m-lora-checks
+```
+
+At each interval the trainer replaces `recovery.pt` on the volume with
+the current FP32 trainable weights, AdamW state, random number generator
+states, validation history and step. For 450M LoRA this takes about 2.2 GB.
+If interrupted after a committed save, repeat the same command with
+`--resume` and the same output path. The trainer verifies the dataset
+digest and settings and replays the seeded shuffles to locate the next
+batch. Updates after the last successful save will be repeated. A
+completed run's merged checkpoint is separate from recovery state.
+
+Use `--check-every 0` to disable intermediate saves and checks. With
+`--val-size 0`, recovery saves still run but no validation is performed.

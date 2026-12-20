@@ -103,7 +103,7 @@ class CudaSFTTest(unittest.TestCase):
                 cuda.train(args, args.output, [self.windows, self.windows], self.windows, commit)
             self.assertFalse(torch.equal(before, self.model.lm_head.weight))
             self.assertTrue((args.output / "step-1/model.safetensors").exists())
-            self.assertGreater(metadata.call_args.args[-1]["validation_loss"], 0)
+            self.assertIsNone(metadata.call_args.args[-1]["validation_loss"])
             commit.assert_called_once_with()
 
     def test_modal_sizes(self):
@@ -169,3 +169,121 @@ class CudaSFTTest(unittest.TestCase):
                     model.lm_head(model.model(ids, False).last_hidden_state),
                     dense.lm_head(dense.model(ids, False).last_hidden_state),
                 )
+
+    def test_recovery_replays_dropout_and_optimizer(self):
+        import json
+
+        from safetensors.torch import load_file
+
+        self.model.model = HybridBackbone()
+        self.model.gradient_checkpointing_enable = Mock()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            args = SimpleNamespace(
+                seed=42,
+                lora=True,
+                size="450m",
+                max_length=64,
+                epochs=2,
+                batch_size=1,
+                max_steps=None,
+                micro_tokens=64,
+                learning_rate=0.001,
+                check_every=2,
+                check_windows=1,
+                resume=False,
+                output=root / "reference",
+            )
+
+            def run(commit):
+                with (
+                    patch.object(cuda, "load_model", return_value=copy.deepcopy(self.model)),
+                    patch.object(torch.cuda, "get_device_name", return_value="CPU"),
+                    patch.object(torch.cuda, "max_memory_allocated", return_value=0),
+                    patch.object(cuda, "write_metadata"),
+                ):
+                    packs = [self.windows, self.windows[:1], self.windows[1:]]
+                    cuda.train(args, root, packs, self.windows, commit)
+
+            args.output.mkdir()
+            run(Mock())
+            args.output = root / "interrupted"
+            args.output.mkdir()
+            with self.assertRaises(InterruptedError):
+                run(Mock(side_effect=InterruptedError))
+            args.resume = True
+            run(Mock())
+            for f in ("reference", "interrupted"):
+                history = json.loads((root / f / "validation.json").read_text())
+                self.assertEqual([c["step"] for c in history], [2, 3, 4, 6])
+                self.assertEqual(
+                    [c["step"] for c in history if c["validation_loss"] is not None], [3, 6]
+                )
+            ref = load_file(root / "reference/epoch-2/model.safetensors")
+            got = load_file(root / "interrupted/epoch-2/model.safetensors")
+            for key in ref:
+                torch.testing.assert_close(got[key], ref[key], rtol=0, atol=0)
+
+    def test_sample_regression_does_not_trigger_full_validation(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(cuda, "evaluate", return_value=2.0) as evaluate,
+        ):
+            args = SimpleNamespace(output=Path(tmp), check_windows=1, micro_tokens=64)
+            checks = [{"step": 20, "sample_loss": 1.0, "validation_loss": None}]
+            self.assertIsNone(
+                cuda.check_validation(self.model, args, self.windows, 40, checks, full=False)
+            )
+            evaluate.assert_called_once_with(self.model, self.windows[:1], 64)
+
+    def test_trial_preserves_schedule_and_only_replaces_leader(self):
+        from safetensors.torch import load_file
+
+        self.model.model = HybridBackbone()
+        self.model.gradient_checkpointing_enable = Mock()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            args = SimpleNamespace(
+                seed=42,
+                lora=True,
+                size="450m",
+                max_length=64,
+                epochs=1,
+                batch_size=1,
+                max_steps=None,
+                micro_tokens=64,
+                learning_rate=0.001,
+                check_every=1,
+                check_windows=1,
+                resume=False,
+                output=root / "baseline",
+            )
+
+            def run(**kwargs):
+                args.output.mkdir(exist_ok=True)
+                with (
+                    patch.object(cuda, "load_model", return_value=copy.deepcopy(self.model)),
+                    patch.object(torch.cuda, "get_device_name", return_value="CPU"),
+                    patch.object(torch.cuda, "max_memory_allocated", return_value=0),
+                    patch.object(cuda, "write_metadata"),
+                ):
+                    packs = [self.windows, self.windows[:1], self.windows[1:]]
+                    return cuda.train(args, root, packs, self.windows, Mock(), **kwargs)
+
+            run()
+            args.output = root / "trial"
+            history = run(trial_steps=2)
+            self.assertEqual([row["step"] for row in history], [1, 2])
+            self.assertTrue(all(row["validation_loss"] is None for row in history))
+            self.assertFalse((args.output / "epoch-1").exists())
+            args.output = root / "other"
+            args.learning_rate = 0.002
+            run(trial_steps=2, best_loss=0.0)
+            args.output = root / "best"
+            args.learning_rate = 0.001
+            args.resume = True
+            run()
+            expected = load_file(root / "baseline/epoch-1/model.safetensors")
+            actual = load_file(root / "best/epoch-1/model.safetensors")
+            for name, weight in expected.items():
+                torch.testing.assert_close(weight, actual[name], rtol=0, atol=0)

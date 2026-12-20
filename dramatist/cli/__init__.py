@@ -11,6 +11,7 @@ COMMANDS = (
     "generate",
     "filter",
     "evaluate",
+    "rescore",
     "interpret",
     "harvest",
     "reinforce",

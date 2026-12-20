@@ -57,6 +57,8 @@ def read_data(path, tokenizer, args):
         raise ValueError("Need more conversations than --val-size")
     random.Random(args.seed).shuffle(rows)
     # Split before flattening so windows from one conversation stay together.
+    if hasattr(args, "check_size"):
+        args.check_windows = sum(len(row) for row in rows[: min(args.check_size, args.val_size)])
     valid = [w for row in rows[: args.val_size] for w in row]
     train = [w for row in rows[args.val_size :] for w in row]
     packs, used = [], 0

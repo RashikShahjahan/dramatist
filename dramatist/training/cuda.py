@@ -1,5 +1,6 @@
 """Full-parameter and LoRA SFT on CUDA."""
 
+import json
 import math
 import random
 import sys
@@ -11,7 +12,7 @@ from safetensors.torch import save_file
 from torch.nn.functional import cross_entropy
 from torch.utils.checkpoint import checkpoint
 
-from . import cuda_lora
+from . import cuda_lora, recovery
 from .checkpoint import write_metadata
 from .dataset import groups_for_pack
 from .reference import model_reference, verify_reference
@@ -74,7 +75,38 @@ def microbatches(args, batch):
         yield from groups_for_pack([w for pack in batch for w in pack], args.micro_tokens)
 
 
-def train(args, source, packs, valid, commit):
+@torch.no_grad()
+def evaluate(model, windows, budget):
+    training = model.training
+    model.eval()
+    try:
+        loss = sum(group_loss(model, n, g) for n, g in groups_for_pack(windows, budget))
+        mean = loss.item() / sum(len(pos) for _, pos in windows)
+        if not math.isfinite(mean):
+            raise FloatingPointError("Nonfinite validation loss")
+        return mean
+    finally:
+        model.train(training)
+
+
+def check_validation(model, args, valid, step, checks, *, full):
+    sample = valid[: args.check_windows]
+    quick = evaluate(model, sample, args.micro_tokens)
+    confirmed = None
+    if full:
+        confirmed = (
+            quick if len(sample) == len(valid) else evaluate(model, valid, args.micro_tokens)
+        )
+    checks.append({"step": step, "sample_loss": quick, "validation_loss": confirmed})
+    tmp = args.output / "validation.tmp"
+    tmp.write_text(json.dumps(checks, indent=2))
+    tmp.replace(args.output / "validation.json")
+    extra = f" full loss {confirmed:.5f}" if confirmed is not None else ""
+    print(f"step {step} sample loss {quick:.5f}{extra}", flush=True)
+    return confirmed
+
+
+def train(args, source, packs, valid, commit, *, trial_steps=None, best_loss=math.inf):
     torch.manual_seed(args.seed)
     rng = random.Random(args.seed)
     base, revision = model_reference(args.size)
@@ -98,11 +130,19 @@ def train(args, source, packs, valid, commit):
     print(f"{base}, {count:,} trainable parameters on {torch.cuda.get_device_name()}", flush=True)
     total = args.epochs * math.ceil(len(packs) / args.batch_size)
     total = min(total, args.max_steps or total)
-    step = 0
+    interval = getattr(args, "check_every", 0)
+    step, checks = 0, []
+    if getattr(args, "resume", False):
+        step, checks = recovery.restore(args, weights, master, optimizer)
+    steps_per_epoch = math.ceil(len(packs) / args.batch_size)
     for epoch in range(1, args.epochs + 1):
         rng.shuffle(packs)
+        # Reproduce the original in-place shuffles, skipping completed updates.
+        completed = step - (epoch - 1) * steps_per_epoch
+        if completed >= steps_per_epoch:
+            continue
         model.train()
-        for start in range(0, len(packs), args.batch_size):
+        for start in range(completed * args.batch_size, len(packs), args.batch_size):
             started = time.perf_counter()
             batch = packs[start : start + args.batch_size]
             windows = [w for pack in batch for w in pack]
@@ -136,21 +176,41 @@ def train(args, source, packs, valid, commit):
                 f"lr {lr:.3g} {rate:.0f} tokens/s peak {torch.cuda.max_memory_allocated() / 1e9:.2f} GB",
                 flush=True,
             )
-            if step == total:
+            if step == trial_steps:
+                # Stop on the original cosine schedule, without exporting or
+                # evaluating the full split. Retain only the leading trial.
+                check_validation(model, args, valid, step, checks, full=False)
+                if checks[-1]["sample_loss"] < best_loss:
+                    from copy import copy
+
+                    winner = copy(args)
+                    winner.output = args.output.parent / "best"
+                    winner.output.mkdir(exist_ok=True)
+                    recovery.save(winner, master, optimizer, step, checks)
+                return checks
+            if step == total or start + len(batch) == len(packs):
                 break
+            if interval and step % interval == 0:
+                if valid:
+                    check_validation(model, args, valid, step, checks, full=False)
+                if trial_steps:
+                    commit()
+                    continue
+                recovery.save(args, master, optimizer, step, checks)
+                commit()
+                print(f"Saved recovery at step {step}", flush=True)
 
         model.eval()
+        complete = start + len(batch) == len(packs)
         val_loss = None
         if valid:
-            with torch.no_grad():
-                loss = sum(
-                    group_loss(model, n, g) for n, g in groups_for_pack(valid, args.micro_tokens)
-                )
-                val_loss = loss.item() / sum(len(pos) for _, pos in valid)
-            print(f"validation loss {val_loss:.4f}")
-        dest = args.output / (
-            f"epoch-{epoch}" if start + len(batch) >= len(packs) else f"step-{step}"
-        )
+            if interval:
+                val_loss = check_validation(model, args, valid, step, checks, full=complete)
+            elif complete:
+                val_loss = evaluate(model, valid, args.micro_tokens)
+            if val_loss is not None:
+                print(f"validation loss {val_loss:.4f}", flush=True)
+        dest = args.output / (f"epoch-{epoch}" if complete else f"step-{step}")
         dest.mkdir()
         state = cuda_lora.merged_state(model) if args.lora else model.state_dict()
         save_file(state, dest / "model.safetensors", metadata={"format": "pt"})
@@ -171,6 +231,8 @@ def train(args, source, packs, valid, commit):
                 "revision": revision,
             },
         )
+        if interval and step < total:
+            recovery.save(args, master, optimizer, step, checks)
         commit()
         if step == total:
             break

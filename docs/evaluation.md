@@ -75,3 +75,42 @@ uses case-folded word pairs within replies. The node uptake proxy measures
 how often an exact graph label in a partner message recurs in the reply.
 The [scenario scripts and scoring anchors](../partners/default/evaluation/strategies.json) are our
 reconstruction. The blog omits the exact scripts, anchors and uptake formula.
+
+## Score individual replies from saved conversations
+
+Use `dramatist rescore` to evaluate Zero or zero-rebuild with the
+[reply rubric](../configs/evaluation/reply-v2.md). It reads existing conversations
+without running the partner or the checkpoint again. For fresh conversations,
+use `dramatist evaluate --no-judge` first. The original transcript judge remains
+available through `dramatist evaluate` for comparisons with previous runs.
+
+```sh
+dramatist rescore --source runs/eval/instruct --output runs/eval/instruct-v2 --plan-only
+dramatist rescore --source runs/eval/instruct --output runs/eval/instruct-v2
+```
+
+The first command checks the saved records and writes a plan offline. The second
+sends **one paid request per reply** plus a separate request for each proposed
+break to OpenRouter. Set `OPENROUTER_API_KEY` or `JUDGE_API_KEY`. GPT-6 Luna is
+the default. Use `--judge qwen/qwen4-35b-a3b` with a separate output directory
+for Qwen. Each first-pass request includes the character reference and dialogue
+through the target reply. Previous scores, case labels and subsequent turns are omitted.
+For 250 chats of 16 turns expect 4,000 first-pass requests before retries.
+
+The judge rates voice, worldview, agency, engagement, continuity, overall
+fidelity, assistant register, mystical drift and factual consistency. Overall
+fidelity is a separate rating. A flagged reply needs an exact quote within the
+target text, a category and an explanation. A [second check](../configs/evaluation/confirm-break.md)
+sees only the latest exchange, without the first judgment. Both calls must
+identify the same category to count a break. The same judge performs both
+checks, so shared errors are possible. Scores in `scores/` and `checks/` preserve
+the two passes. The final conversation records set fidelity to zero on confirmed
+breaks and factual consistency to zero on confirmed identity violations.
+Otherwise the first-pass numeric ratings stand. Non-claims use null.
+
+Repeat the same command to resume. Plans check input hashes, prompts, model
+and schema before reusing saved scores. Use a fresh output when changing
+these inputs. `summary.json` reports the original metrics plus dimension
+means and counts by confirmed break category. The revised definition includes
+explicit denials of being human, a man or a person. Compare checkpoints under
+the same protocol. Keep these scores separate from transcript-level baselines.
