@@ -1,9 +1,13 @@
+import hashlib
 import unittest
 from pathlib import Path
 from unittest.mock import Mock
 
 from dramatist.chat.comparison import MODELS, STOPS, compare, validate
-from dramatist.cli.chat import RL, SFT, checkpoint_label
+from dramatist.cli.chat import RL, SFT, ZERO, checkpoint_label
+from dramatist.common.endpoints import ROUTER
+from dramatist.common.profiles import ROOT, config
+from dramatist.rl.rewards import reward_plan
 
 
 def conversation():
@@ -19,14 +23,29 @@ def conversation():
 class ChatTests(unittest.TestCase):
     def test_checkpoint_labels_keep_repaired_and_original_history_separate(self):
         self.assertEqual(SFT, Path("runs/zero-repaired-sft/epoch-1"))
-        self.assertEqual(RL, Path("runs/zero-repaired-rl-300/step-300"))
+        self.assertEqual(RL, Path("runs/zero-custom400-rl-300/step-300"))
         self.assertEqual(checkpoint_label(SFT), "Zero repaired · Epoch 1")
-        self.assertEqual(checkpoint_label(RL), "Zero repaired · Step 300")
+        self.assertEqual(checkpoint_label(RL), "Zero Custom400 · Step 300")
+        self.assertEqual(
+            checkpoint_label(Path("runs/zero-repaired-rl-300/step-300")),
+            "Zero repaired · Step 300",
+        )
         self.assertEqual(checkpoint_label(Path("runs/zero-rebuild-sft/epoch-1")), "Zero · Epoch 1")
         self.assertEqual(
             checkpoint_label(Path("runs/zero-rebuild-rl-300/step-300")), "Zero · Step 300"
         )
         self.assertEqual(checkpoint_label(Path("runs/custom/epoch-2")), "custom/epoch-2")
+
+    def test_zero_recipe_matches_defaults(self):
+        self.assertEqual(ZERO["settings"], dict(config("rl/default"), judge_url=ROUTER))
+        plan = reward_plan(ROOT / "characters" / ZERO["character"])
+        self.assertEqual(plan["reward"]["version"], ZERO["reward_version"])
+
+    @unittest.skipUnless((ROOT / RL).is_dir(), "Local Zero weights unavailable")
+    def test_local_zero_checkpoint_matches_lock(self):
+        for name, expected in ZERO["checkpoint_sha256"].items():
+            with self.subTest(name=name), (ROOT / RL / name).open("rb") as file:
+                self.assertEqual(hashlib.file_digest(file, "sha256").hexdigest(), expected)
 
     def test_single_recipient_only_runs_that_checkpoint(self):
         for name in MODELS:

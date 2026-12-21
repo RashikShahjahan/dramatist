@@ -1,0 +1,31 @@
+{
+  "character": "zero-rebuild",
+  "sft": "runs/zero-repaired-sft/epoch-1",
+  "sft_sha256": "ca4f0f7716819ea95172f6ced7798666cab9d86210928af6e71a7b1a74f90ba9",
+  "prompts": "runs/zero-repaired-custom400-prompts.json",
+  "prompts_sha256": "55aa00c00c39079acf36770f5e409d9c6e3a5da845fc83c6ceea75ce604cbf5b",
+  "reward_version": "mc-split",
+  "settings": {
+    "judge_url": "https://openrouter.ai/api/v1",
+    "judge": "qwen/qwen4-35b-a3b",
+    "rank": 16,
+    "alpha": 32,
+    "dropout": 0.05,
+    "clip_low": 0.2,
+    "clip_high": 0.28,
+    "steps": 300,
+    "batch_size": 8,
+    "rollouts": 4,
+    "max_prompt_tokens": 1024,
+    "max_tokens": 768,
+    "seed": 42,
+    "learning_rate": 0.0002,
+    "beta": 0.02
+  },
+  "checkpoint": "runs/zero-custom400-rl-300/step-300",
+  "checkpoint_sha256": {
+    "model.safetensors": "1e5950c306e2473e4254ead41a56b9d3c1bbb47304a60847bdb985145f4731ba",
+    "config.json": "1900e8c4d0650adc1a522f3f1267f33dc3bab0c1dd3bd35e8d8e967861593b45",
+    "tokenizer.json": "18e309ad7f9c60037eaf26aca401a96128187cad2bdfa01a508dca7526bf6300"
+  }
+}

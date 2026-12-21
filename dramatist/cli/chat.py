@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from dramatist.chat.comparison import Checkpoint, compare
+from dramatist.common.profiles import config
 
 STATIC = Path(__file__).resolve().parents[1] / "chat"
 FILES = {
@@ -16,12 +17,14 @@ FILES = {
     "/app.js": ("app.js", "text/javascript"),
     "/art.js": ("art.js", "text/javascript"),
 }
-SFT = Path("runs/zero-repaired-sft/epoch-1")
-RL = Path("runs/zero-repaired-rl-300/step-300")
-# The browser keys saved conversations by these labels. Keep the original pair accessible.
+ZERO = config("rl/zero-lock")
+SFT = Path(ZERO["sft"])
+RL = Path(ZERO["checkpoint"])
+# The browser keys saved conversations by these labels. Preserve earlier pairs.
 LABELS = {
     SFT: "Zero repaired · Epoch 1",
-    RL: "Zero repaired · Step 300",
+    RL: "Zero Custom400 · Step 300",
+    Path("runs/zero-repaired-rl-300/step-300"): "Zero repaired · Step 300",
     Path("runs/zero-rebuild-sft/epoch-1"): "Zero · Epoch 1",
     Path("runs/zero-rebuild-rl-300/step-300"): "Zero · Step 300",
 }

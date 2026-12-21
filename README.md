@@ -37,9 +37,18 @@ reward judge by default. Use `dramatist reinforce --plan-only` to preview the co
 From the repository root, run `dramatist chat` and open
 [the comparison UI](http://127.0.0.1:8765). Inference runs locally on Metal.
 The defaults are the cached training revision of Olmicro 275M Base,
-`runs/zero-repaired-sft/epoch-1` and `runs/zero-repaired-rl-300/step-300`.
-The repaired pair has its own browser history. To reopen the original pair
-and its saved chats, run
+`runs/zero-repaired-sft/epoch-1` and `runs/zero-custom400-rl-300/step-300`.
+The [Zero checkpoint lock](configs/rl/zero-lock.json) records the local paths,
+checksums and training settings for the 400-prompt run. Weights stay local under
+`runs/`. Each checkpoint pair has separate browser history.
+
+To reopen the previous Qwen v1 chats, run
+
+```sh
+dramatist chat --rl runs/zero-repaired-rl-300/step-300
+```
+
+To reopen the original pair and its saved chats, run
 
 ```sh
 dramatist chat --sft runs/zero-rebuild-sft/epoch-1 --rl runs/zero-rebuild-rl-300/step-300
