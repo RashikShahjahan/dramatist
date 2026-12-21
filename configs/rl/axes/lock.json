@@ -1,0 +1,16 @@
+{
+  "version": "mc-split",
+  "profile": "zero-rebuild",
+  "source_commit": "9bfcad0356cb0cbcb91cb51de7bc933f6e14fb12",
+  "model": "qwen/qwen4-35b-a3b",
+  "temperature": 0,
+  "reasoning": false,
+  "max_tokens": 128,
+  "aggregation": "mean",
+  "prompt_sha256": {
+    "voice": "fb3d8cfd2a89dd02db9f749a3d2a1edb86b4365b65b03c8917fa8542bc38cf62",
+    "world_frame": "de65d482ecda8bc2d140b420a5fc4ed85c13e56509ee330b78782fa9afb8a344",
+    "personality": "80a33beb981f99758989011757cdef41843a10c8dc3df82cbd89935c7ded0f48",
+    "engagement": "5d29e81e8dcede127701b321fe0ced29469cee8b5dd5eec5ca0d5691127c1780"
+  }
+}

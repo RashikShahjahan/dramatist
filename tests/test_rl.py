@@ -13,7 +13,7 @@ import httpx2 as httpx
 import mlx.core as mx
 from tokenizers import Tokenizer, models, pre_tokenizers
 
-from dramatist.cli.reinforce import setup
+from dramatist.cli.reinforce import main, setup
 from dramatist.common.endpoints import ROUTER, Endpoint
 from dramatist.common.profiles import CHARACTER, PARTNER, config, provenance, read_json
 from dramatist.common.records import save
@@ -24,7 +24,7 @@ from dramatist.rl.rewards import parse_score, repetition_penalty, score
 from dramatist.rl.rollout import sample
 from dramatist.rl.trainer import train
 from dramatist.training.checkpoint import export
-from tests import test_fast_paths
+from tests import test_fast_paths, test_rewards
 
 
 def tokenizer():
@@ -133,7 +133,7 @@ class TestRL(unittest.TestCase):
         self.assertEqual(repetition_penalty([0, 1, 2, 3] * 5), 0)
         self.assertEqual(repetition_penalty([0, 1, 2, 3] * 6), -1)
 
-    def test_qwen4_request_and_retry(self):
+    def test_baseline_request_and_retry(self):
         responses = iter(['{"score": true}', '{"score": 8}'])
 
         def handle(request):
@@ -192,7 +192,7 @@ class TestRL(unittest.TestCase):
         row = sample(Ends(), [7], tokenizer(), 1, 4, 5)[0]
         self.assertEqual(row, {"tokens": [2], "old": [0.0], "finish": "stop", "text": ""})
 
-    def test_train_resume_export(self):
+    def training_fixture(self):
         base = test_fast_paths.TestMetal.small_model()
         save(self.root / "config.json", asdict(base.args))
         save(self.root / "tokenizer_config.json", {})
@@ -212,8 +212,119 @@ class TestRL(unittest.TestCase):
             output=self.root / "rl",
             resume=False,
         )
-        args = SimpleNamespace(**settings)
+        return base, SimpleNamespace(**settings)
+
+    def test_cli_optimizer_defaults_and_legacy_resume(self):
+        _, args = self.training_fixture()
+        argv = [
+            "reinforce",
+            "--model",
+            str(args.model),
+            "--prompts",
+            str(args.prompts),
+            "--output",
+            str(args.output),
+            "--plan-only",
+        ]
+        with patch("sys.argv", argv):
+            main()
+        manifest = args.output / "plan.json"
+        plan = read_json(manifest)
+        self.assertEqual(plan["settings"]["learning_rate"], 2e-4)
+        self.assertEqual(plan["settings"]["beta"], 0.02)
+        plan["settings"].update(learning_rate=3e-5, beta=0.06)
+        save(manifest, plan)
+        with patch("sys.argv", argv + ["--resume"]):
+            main()
+        for option in (["--learning-rate", "2e-4"], ["--beta", "0.02"]):
+            with patch("sys.argv", argv + ["--resume", *option]), patch("sys.stderr"):
+                with self.assertRaises(SystemExit) as error:
+                    main()
+                self.assertEqual(error.exception.code, 2)
+
+    def test_split_update_and_resume(self):
+        _, args = self.training_fixture()
+        args.steps = 1
+        with patch("builtins.print") as output:
+            plan, rows, tok = setup(args)
+        self.assertEqual(plan["reward"]["version"], "mc-split")
+        self.assertIn("16 initial judgments", output.call_args.args[0])
+        judge = SimpleNamespace(url=ROUTER, complete=AsyncMock(side_effect=list(range(8)) * 2))
+        asyncio.run(train(args, rows, tok, judge, plan))
+        self.assertEqual(judge.complete.await_count, 16)
+        batch = read_json(args.output / "step-0001.json")
+        self.assertEqual(batch["metrics"]["dimensions"]["voice"], 2)
+        self.assertEqual(batch["groups"][0]["replies"][0]["score"], 1.5)
+        args.resume = True
+        args.reward_version = None
+        self.assertEqual(setup(args)[0], plan)
+        plan["rubrics"]["personality"] += "changed"
+        save(args.output / "plan.json", plan)
+        with self.assertRaises(ValueError):
+            setup(args)
+
+    def test_reward_v2_update(self):
+        _, args = self.training_fixture()
+        args.reward_version = "v2"
+        args.judge = None
+        args.steps = 1
         plan, rows, tok = setup(args)
+        self.assertEqual(plan["reward"]["version"], "v2")
+        self.assertEqual(args.judge, "qwen/qwen4-35b-a3b")
+        judge = SimpleNamespace(
+            url=ROUTER,
+            complete=AsyncMock(side_effect=[test_rewards.rating(engagement=k) for k in range(4)]),
+        )
+
+        # The tiny tokenizer only knows four tokens. Give the judge nonempty text.
+        def sampled(*params):
+            return [dict(r, text=f"Reply {i}") for i, r in enumerate(sample(*params))]
+
+        with patch("dramatist.rl.trainer.sample", side_effect=sampled):
+            asyncio.run(train(args, rows, tok, judge, plan))
+        batch = read_json(args.output / "step-0001.json")
+        replies = batch["groups"][0]["replies"]
+        self.assertEqual(batch["metrics"]["dimensions"]["engagement"], 1.5)
+        self.assertEqual(batch["metrics"]["hard_breaks"], 0)
+        self.assertEqual(replies[0]["reward"], 0)
+        self.assertEqual(replies[3]["reward"], 1)
+        self.assertGreater(replies[3]["advantage"], replies[1]["advantage"])
+        args.resume = True
+        args.reward_version = "v1"
+        with self.assertRaises(ValueError):
+            setup(args)
+
+    def test_legacy_resume_uses_saved_judge(self):
+        _, args = self.training_fixture()
+        args.reward_version = "v1"
+        args.judge = "openai/gpt-6-luna"
+        original, _, _ = setup(args)
+        self.assertNotIn("reward", original)
+        args.resume = True
+        args.reward_version = args.judge = None
+        self.assertEqual(setup(args)[0], original)
+        self.assertEqual(args.judge, "openai/gpt-6-luna")
+        args.judge = "qwen/qwen3.6-27b"
+        with self.assertRaises(ValueError):
+            setup(args)
+
+    def test_mc_resume_keeps_previous_judge(self):
+        _, args = self.training_fixture()
+        args.reward_version = "mc"
+        args.judge = "qwen/qwen3.6-27b"
+        original, _, _ = setup(args)
+        args.resume = True
+        args.judge = args.reward_version = None
+        self.assertEqual(setup(args)[0], original)
+        self.assertEqual(args.judge, "qwen/qwen3.6-27b")
+
+    def test_train_resume_export(self):
+        base, args = self.training_fixture()
+        args.reward_version = "mc"
+        args.judge = None
+        plan, rows, tok = setup(args)
+        self.assertEqual(plan["reward"]["version"], "mc")
+        self.assertEqual(args.judge, "qwen/qwen4-35b-a3b")
         judge = SimpleNamespace(
             url=ROUTER, complete=AsyncMock(side_effect=[1, 2, 3, 4, 5, ValueError("offline")])
         )
@@ -230,6 +341,7 @@ class TestRL(unittest.TestCase):
         )
         self.assertFalse(any("embed_tokens" in k or "lm_head" in k for k in saved))
         args.resume = True
+        args.reward_version = None
         judge.complete = AsyncMock(return_value=9)
         plan, rows, tok = setup(args)
         asyncio.run(train(args, rows, tok, judge, plan))
