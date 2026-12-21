@@ -58,7 +58,7 @@ def parse_args(argv=None, *, modal=False):
     )
     parser.add_argument("--output", type=Path, default=Path("runs/sft"), help="New run directory")
     parser.add_argument(
-        "--learning-rate", type=float, default=defaults["learning_rate"], help="Peak AdamW rate"
+        "--learning-rate", type=float, help="Peak AdamW rate"
     )
     parser.add_argument("--epochs", type=int, default=defaults["epochs"], help="Training epochs")
     parser.add_argument(
@@ -77,6 +77,9 @@ def parse_args(argv=None, *, modal=False):
     args = parser.parse_args(argv)
     if args.size is None and args.model is None:
         args.size = "275m"
+    if args.learning_rate is None:
+        rates = defaults["lora_learning_rates"] if modal and args.lora else {}
+        args.learning_rate = rates.get(args.size, defaults["learning_rate"])
     if not math.isfinite(args.learning_rate) or args.learning_rate <= 0:
         parser.error("Use a positive finite learning rate")
     if min(args.epochs, args.batch_size) < 1 or not 64 <= args.max_length <= 65536:

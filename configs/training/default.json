@@ -1,5 +1,6 @@
 {
   "learning_rate": 5e-5,
+  "lora_learning_rates": {"450m": 1e-3},
   "epochs": 3,
   "batch_size": 16,
   "max_length": 4096,

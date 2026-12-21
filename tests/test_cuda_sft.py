@@ -119,9 +119,18 @@ class CudaSFTTest(unittest.TestCase):
                 )
                 self.assertEqual(args.size, size)
                 self.assertEqual(args.lora, bool(flags))
+                expected_lr = 1e-3 if size == "450m" and flags else 5e-5
+                self.assertEqual(args.learning_rate, expected_lr)
                 self.assertEqual(model_reference(args.size)[0], f"allenai/olmicro-{size}-base")
                 if flags:
                     self.assertEqual(args.micro_tokens, args.max_length)
+
+    def test_450m_lora_learning_rate_override(self):
+        args, _ = parse_args(
+            ["--size", "450m", "--lora", "--data", "local.jsonl", "--learning-rate", "5e-5"],
+            modal=True,
+        )
+        self.assertEqual(args.learning_rate, 5e-5)
 
     def test_olmicro_lora_update_and_dense_reload(self):
         model = self.model

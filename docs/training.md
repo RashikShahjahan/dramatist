@@ -153,8 +153,12 @@ output head train in full. Adapters target Q, K, V and output projections
 in both full attention and DeltaNet, plus the MLP gate, up and down projections.
 DeltaNet's extra gates, convolution weights and norms stay frozen.
 
-Defaults are three epochs, 4096 tokens per pack, 16 packs per update,
-peak LR 5e-5, 5% warmup, cosine decay, BF16 and gradient checkpointing.
+The default peak learning rate is 1e-3 for 450M LoRA and 5e-5 for all other
+sizes. Use `--learning-rate` to override it. When resuming an older 450M LoRA
+run, pass its original rate explicitly if it differs from 1e-3.
+
+Other defaults are three epochs, 4096 tokens per pack, 16 packs per update,
+5% warmup, cosine decay, BF16 and gradient checkpointing.
 The trainer accumulates one pack at a time. Independent conversations
 within a pack can require multiple padded microbatches. Raising
 `--micro-tokens` above the sequence length allows batching across packs.
