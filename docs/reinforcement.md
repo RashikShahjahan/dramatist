@@ -137,9 +137,21 @@ omitted and rejects changed settings or rubric text.
 
 ## 3. Training details
 
-[Defaults](../configs/rl/default.json) follow the published Zero settings for
-LoRA rank 16, alpha 32, dropout 0.05, learning rate 3e-5, 5% warmup with cosine
-decay, KL coefficient 0.06 and the 1,024 prompt / 768 completion token budgets.
+New runs [default](../configs/rl/default.json) to a peak learning rate of
+**2e-4** and a KL coefficient of **0.02**. To reproduce the previous settings,
+pass `--learning-rate 3e-5 --beta 0.06`. On resume, omitted values for these
+two options come from the saved plan. Conflicting overrides are rejected.
+
+In a nine-setting sweep on the repaired Zero 275M checkpoint, this pair
+scored 5.52/10 versus 5.08 for the previous defaults. Each run trained on
+200 histories for 100 updates. The same four-axis judge scored two replies
+per held-out history on 200 more histories. Most of the gain came from
+identity questions. The sweep used one training seed and did not test the
+full 300-step default schedule.
+
+The remaining settings follow the published Zero recipe for LoRA rank 16,
+alpha 32, dropout 0.05, 5% warmup with cosine decay and the 1,024 prompt /
+768 completion token budgets.
 Only new attention and MLP adapters train. The original SFT weights, including
 the embeddings and output head, stay frozen. The KL reference is a separate
 frozen copy of the same checkpoint.

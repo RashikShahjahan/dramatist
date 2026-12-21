@@ -43,6 +43,12 @@ def setup(args):
     prompts = prepare(data, tok, args.max_prompt_tokens)
     manifest = args.output / "plan.json"
     previous = read_json(manifest) if args.resume else None
+    settings = previous["settings"] if previous is not None else config("rl/default")
+    for key in ("learning_rate", "beta"):
+        if not hasattr(args, key):
+            setattr(args, key, settings[key])
+    if not (0 < args.learning_rate < math.inf and 0 <= args.beta < math.inf):
+        raise ValueError("Invalid learning rate or KL coefficient")
     version = getattr(args, "reward_version", None)
     if previous is not None and version is None:
         version = previous.get("reward", {}).get("version", "v1")
@@ -123,6 +129,14 @@ def main():
     defaults = config("rl/default")
     default_judge = defaults.pop("judge")
     parser.add_argument("--judge", help=f"Override the judge. New runs use {default_judge}.")
+    for key, label in (("learning_rate", "Peak learning rate"), ("beta", "KL coefficient")):
+        default = defaults.pop(key)
+        parser.add_argument(
+            "--" + key.replace("_", "-"),
+            type=float,
+            default=argparse.SUPPRESS,
+            help=f"{label}. New runs use {default:g}. Resume uses the saved value.",
+        )
     for key, value in defaults.items():
         parser.add_argument(
             "--" + key.replace("_", "-"),
@@ -149,14 +163,8 @@ def main():
         or args.batch_size % args.rollouts
     ):
         parser.error("Use positive sizes and a batch size divisible by at least two rollouts")
-    if not (
-        0 <= args.dropout < 1
-        and 0 <= args.beta < math.inf
-        and 0 < args.learning_rate < math.inf
-        and 0 <= args.clip_low < 1
-        and 0 <= args.clip_high < math.inf
-    ):
-        parser.error("Invalid learning rate, clipping, dropout or KL settings")
+    if not (0 <= args.dropout < 1 and 0 <= args.clip_low < 1 and 0 <= args.clip_high < math.inf):
+        parser.error("Invalid clipping or dropout settings")
     try:
         plan, prompts, tokenizer = setup(args)
     except (OSError, ValueError, KeyError, TypeError) as exc:

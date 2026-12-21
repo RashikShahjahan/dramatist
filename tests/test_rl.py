@@ -13,7 +13,7 @@ import httpx2 as httpx
 import mlx.core as mx
 from tokenizers import Tokenizer, models, pre_tokenizers
 
-from dramatist.cli.reinforce import setup
+from dramatist.cli.reinforce import main, setup
 from dramatist.common.endpoints import ROUTER, Endpoint
 from dramatist.common.profiles import CHARACTER, PARTNER, config, provenance, read_json
 from dramatist.common.records import save
@@ -213,6 +213,34 @@ class TestRL(unittest.TestCase):
             resume=False,
         )
         return base, SimpleNamespace(**settings)
+
+    def test_cli_optimizer_defaults_and_legacy_resume(self):
+        _, args = self.training_fixture()
+        argv = [
+            "reinforce",
+            "--model",
+            str(args.model),
+            "--prompts",
+            str(args.prompts),
+            "--output",
+            str(args.output),
+            "--plan-only",
+        ]
+        with patch("sys.argv", argv):
+            main()
+        manifest = args.output / "plan.json"
+        plan = read_json(manifest)
+        self.assertEqual(plan["settings"]["learning_rate"], 2e-4)
+        self.assertEqual(plan["settings"]["beta"], 0.02)
+        plan["settings"].update(learning_rate=3e-5, beta=0.06)
+        save(manifest, plan)
+        with patch("sys.argv", argv + ["--resume"]):
+            main()
+        for option in (["--learning-rate", "2e-4"], ["--beta", "0.02"]):
+            with patch("sys.argv", argv + ["--resume", *option]), patch("sys.stderr"):
+                with self.assertRaises(SystemExit) as error:
+                    main()
+                self.assertEqual(error.exception.code, 2)
 
     def test_split_update_and_resume(self):
         _, args = self.training_fixture()
