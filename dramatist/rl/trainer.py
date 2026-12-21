@@ -22,7 +22,7 @@ from dramatist.training.optimizer import lr_factor
 
 from .lora import attach_lora, merge_lora
 from .loss import advantages, log_probs, loss
-from .rewards import repetition_penalty, score
+from .rewards import WEIGHTS, assess
 from .rollout import sample
 
 
@@ -43,7 +43,7 @@ def models(args):
     return policy, reference
 
 
-async def collect(path, policy, tokenizer, prompts, indices, judge, system, args, step):
+async def collect(path, policy, tokenizer, prompts, indices, judge, plan, args, step):
     if path.exists():
         batch = read_json(path)
         if (
@@ -75,13 +75,8 @@ async def collect(path, policy, tokenizer, prompts, indices, judge, system, args
     slots = asyncio.Semaphore(args.concurrency)
 
     async def judge_one(group, row):
-        if "score" not in row:
-            async with slots:
-                row["score"] = await score(judge, system, group["prompt"]["messages"], row["text"])
-                # Only this event loop writes the file. Preserve every paid result.
-                save(path, batch)
-        row["penalty"] = repetition_penalty(row["tokens"])
-        row["reward"] = row["score"] / 10 + row["penalty"]
+        async with slots:
+            await assess(judge, plan, group["prompt"]["messages"], row, lambda: save(path, batch))
 
     async with asyncio.TaskGroup() as tasks:
         for group in batch["groups"]:
@@ -138,6 +133,18 @@ def gradients(policy, reference, batch, args):
         "truncated": sum(r["finish"] == "length" for r in rows),
         "tied_groups": sum(all(r["advantage"] == 0 for r in g["replies"]) for g in batch["groups"]),
     }
+    if "axis_scores" in rows[0]:
+        metrics["dimensions"] = {
+            key: fmean(r["axis_scores"][key] for r in rows) for key in rows[0]["axis_scores"]
+        }
+    elif "break_category" in rows[0]:
+        ratings = [r["rating"] for r in rows if "rating" in r]
+        metrics["hard_breaks"] = sum(r["break_category"] != "none" for r in rows)
+        metrics["proposed_breaks"] = sum(r["break_category"] != "none" for r in ratings)
+        metrics["dimensions"] = {}
+        for key in (*WEIGHTS, "factual_consistency"):
+            values = [r[key] for r in ratings if r[key] is not None]
+            metrics["dimensions"][key] = fmean(values) if values else None
     return tree_map(lambda g: g / tokens, grads), metrics
 
 
@@ -175,9 +182,7 @@ async def train(args, prompts, tokenizer, judge, plan):
         if step <= completed:
             continue
         path = args.output / f"step-{step:04d}.json"
-        batch = await collect(
-            path, policy, tokenizer, prompts, indices, judge, plan["rubric"], args, step
-        )
+        batch = await collect(path, policy, tokenizer, prompts, indices, judge, plan, args, step)
         mx.random.seed(args.seed + step)
         grads, metrics = gradients(policy, reference, batch, args)
         lr = args.learning_rate * lr_factor(step, args.steps)
