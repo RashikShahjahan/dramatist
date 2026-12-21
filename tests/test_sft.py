@@ -108,8 +108,13 @@ class TestSFT(unittest.TestCase):
                 "--learning-rate",
                 "0.001",
             ]
-            with patch("sys.argv", argv):
+            with patch("sys.argv", argv), patch("wandb.init") as init:
                 main()
+            run = init.return_value.__enter__.return_value
+            run.log.assert_called_once()
+            metrics = run.log.call_args.args[0]
+            self.assertEqual(metrics["step"], 1)
+            self.assertGreater(metrics["train/loss"], 0)
             dest = root / "out/epoch-1"
             metadata = json.loads((dest / "training.json").read_text())
             self.assertEqual(metadata["method"], "full_sft")
@@ -117,6 +122,7 @@ class TestSFT(unittest.TestCase):
             self.assertEqual(metadata["trainable_parameters"], sum(p.size for p in before.values()))
             self.assertEqual(metadata["step"], 1)
             self.assertGreater(metadata["validation_loss"], 0)
+            self.assertEqual(metrics["validation/loss"], metadata["validation_loss"])
             after = dict(tree_flatten(olmicro.load(dest).parameters()))
             self.assertEqual(before.keys(), after.keys())
             for key in (

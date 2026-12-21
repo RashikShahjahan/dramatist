@@ -18,7 +18,12 @@ def training_image(size):
     return (
         modal.Image.debian_slim(python_version="3.12")
         .apt_install("build-essential")
-        .pip_install("torch==2.11.0", "transformers==5.15.1", "flash-linear-attention==0.5.2")
+        .pip_install(
+            "torch==2.11.0",
+            "transformers==5.15.1",
+            "flash-linear-attention==0.5.2",
+            "wandb==0.31.3",
+        )
         .run_commands(
             'python -c "from huggingface_hub import snapshot_download; '
             f"snapshot_download('{base}', revision='{revision}', local_dir='/base', "
@@ -37,7 +42,10 @@ def run_training(args, packs, valid):
         args.output.mkdir(parents=True, exist_ok=False)
     elif not (args.output / "recovery.pt").is_file():
         raise FileNotFoundError(f"No recovery state in {args.output}")
-    train(args, Path("/base"), packs, valid, volume.commit)
+    try:
+        train(args, Path("/base"), packs, valid, volume.commit)
+    finally:
+        volume.commit()  # Persist the finished W&B run, including offline history.
 
 
 def main():
@@ -56,6 +64,7 @@ def main():
         return
     worker = app.function(
         image=training_image(args.size),
+        secrets=[modal.Secret.from_name("wandb")],
         gpu=os.environ.get("DRAMATIST_GPU", "A100-80GB"),
         memory=16384 if args.size in ("1.4b", "2.7b") else 8192,
         volumes={"/outputs": volume},

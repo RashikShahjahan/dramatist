@@ -48,6 +48,10 @@ class TestRL(unittest.TestCase):
         self.assertTrue(mx.all((grad == 0) | (grad == 8)).item())
 
     def setUp(self):
+        self.init = self.enterContext(patch("wandb.init"))
+        self.run = self.init.return_value.__enter__.return_value
+        self.run.disabled = False
+        self.run.id = "test-run"
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
@@ -253,7 +257,7 @@ class TestRL(unittest.TestCase):
         asyncio.run(train(args, rows, tok, judge, plan))
         self.assertEqual(judge.complete.await_count, 16)
         batch = read_json(args.output / "step-0001.json")
-        self.assertEqual(batch["metrics"]["dimensions"]["voice"], 2)
+        self.assertEqual(self.run.log.call_args.args[0]["judge/voice"], 2)
         self.assertEqual(batch["groups"][0]["replies"][0]["score"], 1.5)
         args.resume = True
         args.reward_version = None
@@ -284,8 +288,8 @@ class TestRL(unittest.TestCase):
             asyncio.run(train(args, rows, tok, judge, plan))
         batch = read_json(args.output / "step-0001.json")
         replies = batch["groups"][0]["replies"]
-        self.assertEqual(batch["metrics"]["dimensions"]["engagement"], 1.5)
-        self.assertEqual(batch["metrics"]["hard_breaks"], 0)
+        self.assertEqual(self.run.log.call_args.args[0]["judge/engagement"], 1.5)
+        self.assertEqual(self.run.log.call_args.args[0]["train/hard_breaks"], 0)
         self.assertEqual(replies[0]["reward"], 0)
         self.assertEqual(replies[3]["reward"], 1)
         self.assertGreater(replies[3]["advantage"], replies[1]["advantage"])
@@ -345,6 +349,8 @@ class TestRL(unittest.TestCase):
         judge.complete = AsyncMock(return_value=9)
         plan, rows, tok = setup(args)
         asyncio.run(train(args, rows, tok, judge, plan))
+        self.assertEqual(self.init.call_args.kwargs["id"], "test-run")
+        self.assertEqual([c.args[0]["step"] for c in self.run.log.call_args_list], [1, 2])
         self.assertEqual(judge.complete.await_count, 3)
         merged = olmicro.load(args.output / "step-2")
         self.assertTrue(

@@ -1,6 +1,5 @@
 """Full-parameter and LoRA SFT on CUDA."""
 
-import json
 import math
 import random
 import sys
@@ -17,6 +16,7 @@ from .checkpoint import write_metadata
 from .dataset import groups_for_pack
 from .reference import model_reference, verify_reference
 from .schedule import lr_factor
+from .tracking import sft_metrics, training_run
 
 
 def load_model(source, size):
@@ -89,7 +89,7 @@ def evaluate(model, windows, budget):
         model.train(training)
 
 
-def check_validation(model, args, valid, step, checks, *, full):
+def check_validation(model, args, valid, *, full):
     sample = valid[: args.check_windows]
     quick = evaluate(model, sample, args.micro_tokens)
     confirmed = None
@@ -97,16 +97,16 @@ def check_validation(model, args, valid, step, checks, *, full):
         confirmed = (
             quick if len(sample) == len(valid) else evaluate(model, valid, args.micro_tokens)
         )
-    checks.append({"step": step, "sample_loss": quick, "validation_loss": confirmed})
-    tmp = args.output / "validation.tmp"
-    tmp.write_text(json.dumps(checks, indent=2))
-    tmp.replace(args.output / "validation.json")
-    extra = f" full loss {confirmed:.5f}" if confirmed is not None else ""
-    print(f"step {step} sample loss {quick:.5f}{extra}", flush=True)
-    return confirmed
+    return quick, confirmed
 
 
 def train(args, source, packs, valid, commit, *, trial_steps=None, best_loss=math.inf):
+    method = "lora_sft" if args.lora else "full_sft"
+    with training_run(args, "sft", backend="cuda", method=method, trial_steps=trial_steps) as run:
+        return _train(args, source, packs, valid, commit, trial_steps, best_loss, run)
+
+
+def _train(args, source, packs, valid, commit, trial_steps, best_loss, run):
     torch.manual_seed(args.seed)
     rng = random.Random(args.seed)
     base, revision = model_reference(args.size)
@@ -127,14 +127,21 @@ def train(args, source, packs, valid, commit, *, trial_steps=None, best_loss=mat
     master = [p.detach().to(torch.float32, copy=True) for p in weights]
     optimizer = torch.optim.AdamW(master, weight_decay=0, fused=True)
     count = sum(p.numel() for p in weights)
-    print(f"{base}, {count:,} trainable parameters on {torch.cuda.get_device_name()}", flush=True)
     total = args.epochs * math.ceil(len(packs) / args.batch_size)
     total = min(total, args.max_steps or total)
     interval = getattr(args, "check_every", 0)
     step, checks = 0, []
     if getattr(args, "resume", False):
-        step, checks = recovery.restore(args, weights, master, optimizer)
+        step = recovery.restore(args, weights, master, optimizer)
     steps_per_epoch = math.ceil(len(packs) / args.batch_size)
+    run.config.update(
+        {
+            "trainable_parameters": count,
+            "total_steps": total,
+            "base": base,
+            "revision": revision,
+        }
+    )
     for epoch in range(1, args.epochs + 1):
         rng.shuffle(packs)
         # Reproduce the original in-place shuffles, skipping completed updates.
@@ -171,45 +178,46 @@ def train(args, source, packs, valid, commit, *, trial_steps=None, best_loss=mat
                 torch._foreach_copy_(weights, master)
             mean = loss.item() / tokens
             rate = sum(len(ids) for ids, _ in windows) / (time.perf_counter() - started)
-            print(
-                f"epoch {epoch} step {step}/{total} loss {mean:.4f} targets {tokens} "
-                f"lr {lr:.3g} {rate:.0f} tokens/s peak {torch.cuda.max_memory_allocated() / 1e9:.2f} GB",
-                flush=True,
+            metrics = sft_metrics(
+                step, epoch, mean, tokens, lr, rate, torch.cuda.max_memory_allocated()
             )
-            if step == trial_steps:
-                # Stop on the original cosine schedule, without exporting or
-                # evaluating the full split. Retain only the leading trial.
-                check_validation(model, args, valid, step, checks, full=False)
-                if checks[-1]["sample_loss"] < best_loss:
+            metrics["train/grad_norm"] = norm.item()
+            complete = start + len(batch) == len(packs)
+            boundary = step == total or complete
+            checkpoint = interval and step % interval == 0
+            trial_end = step == trial_steps
+            val_loss = None
+            if trial_end or (valid and interval and (checkpoint or boundary)):
+                quick, val_loss = check_validation(
+                    model, args, valid, full=complete and not trial_end
+                )
+                metrics["validation/sample_loss"] = quick
+                if trial_steps:
+                    checks.append({"step": step, "sample_loss": quick, "validation_loss": val_loss})
+            elif valid and complete:
+                val_loss = evaluate(model, valid, args.micro_tokens)
+            if val_loss is not None:
+                metrics["validation/loss"] = val_loss
+            run.log(metrics)
+
+            if trial_end:
+                # Retain only the leading trial on the original cosine schedule.
+                if quick < best_loss:
                     from copy import copy
 
                     winner = copy(args)
                     winner.output = args.output.parent / "best"
                     winner.output.mkdir(exist_ok=True)
-                    recovery.save(winner, master, optimizer, step, checks)
+                    recovery.save(winner, master, optimizer, step)
                 return checks
-            if step == total or start + len(batch) == len(packs):
+            if boundary:
                 break
-            if interval and step % interval == 0:
-                if valid:
-                    check_validation(model, args, valid, step, checks, full=False)
-                if trial_steps:
-                    commit()
-                    continue
-                recovery.save(args, master, optimizer, step, checks)
+            if checkpoint:
+                if not trial_steps:
+                    recovery.save(args, master, optimizer, step)
                 commit()
-                print(f"Saved recovery at step {step}", flush=True)
 
         model.eval()
-        complete = start + len(batch) == len(packs)
-        val_loss = None
-        if valid:
-            if interval:
-                val_loss = check_validation(model, args, valid, step, checks, full=complete)
-            elif complete:
-                val_loss = evaluate(model, valid, args.micro_tokens)
-            if val_loss is not None:
-                print(f"validation loss {val_loss:.4f}", flush=True)
         dest = args.output / (f"epoch-{epoch}" if complete else f"step-{step}")
         dest.mkdir()
         state = cuda_lora.merged_state(model) if args.lora else model.state_dict()
@@ -232,7 +240,7 @@ def train(args, source, packs, valid, commit, *, trial_steps=None, best_loss=mat
             },
         )
         if interval and step < total:
-            recovery.save(args, master, optimizer, step, checks)
+            recovery.save(args, master, optimizer, step)
         commit()
         if step == total:
             break

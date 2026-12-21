@@ -51,6 +51,11 @@ dramatist reinforce --model runs/sft/epoch-3 --prompts runs/sft-prompts.json \
   --steps 1 --max-tokens 128 --output runs/rl-pilot --resume
 ```
 
+Follow the [W&B setup](training.md#training-metrics) before training.
+W&B charts show aggregate training, judge and rollout metrics by optimizer step.
+To import a completed run from the old dashboard, use
+`python -m scripts.rl_health runs/old-rl-run` once.
+
 Inspect `runs/rl-pilot/step-0001.json`. Check that higher scores go to convincing,
 engaged replies. A group of equal scores gives no preference signal. Check for
 excessive truncation before using a short token budget.
@@ -69,7 +74,7 @@ Add `--resume` to continue a matching run. The trainer saves each successful jud
 to the step JSON and atomically replaces `latest.safetensors` after each update.
 This file holds the FP32 adapter weights and AdamW state. The final merged checkpoint
 is `runs/rl-sft/step-300/`. A run directory also contains the sampled text, token IDs,
-behavior log probabilities, rewards, advantages and metrics. Treat it as training data.
+behavior log probabilities, rewards and advantages. Treat it as training data.
 
 ### Four independent ratings
 
@@ -91,7 +96,7 @@ thresholds for reporting breaks. These thresholds never change the reward.
 
 Use `--plan-only` to inspect all four prompts before spending credits.
 The trainer records each result in `axis_scores` as it arrives and reports
-per-axis means in the step's `metrics.dimensions`. Resume skips saved
+per-axis means under `judge/` in W&B. Resume skips saved
 ratings. Each rollout issues requests sequentially within the existing
 concurrency limit. Changing any prompt requires a new plan.
 

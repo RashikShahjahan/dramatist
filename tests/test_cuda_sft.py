@@ -53,6 +53,10 @@ class HybridBackbone(nn.Module):
 
 class CudaSFTTest(unittest.TestCase):
     def setUp(self):
+        self.init = self.enterContext(patch("wandb.init"))
+        self.run = self.init.return_value.__enter__.return_value
+        self.run.disabled = False
+        self.run.id = "test-run"
         torch.manual_seed(5)
         self.model = nn.Module()
         self.model.model = Backbone(10, 8)
@@ -171,8 +175,6 @@ class CudaSFTTest(unittest.TestCase):
                 )
 
     def test_recovery_replays_dropout_and_optimizer(self):
-        import json
-
         from safetensors.torch import load_file
 
         self.model.model = HybridBackbone()
@@ -213,12 +215,15 @@ class CudaSFTTest(unittest.TestCase):
                 run(Mock(side_effect=InterruptedError))
             args.resume = True
             run(Mock())
-            for f in ("reference", "interrupted"):
-                history = json.loads((root / f / "validation.json").read_text())
-                self.assertEqual([c["step"] for c in history], [2, 3, 4, 6])
+            self.assertEqual(self.init.call_args.kwargs["id"], "test-run")
+            logs = [call.args[0] for call in self.run.log.call_args_list]
+            self.assertEqual(len(logs), 12)
+            for history in (logs[:6], logs[6:]):
+                self.assertEqual([c["step"] for c in history], list(range(1, 7)))
                 self.assertEqual(
-                    [c["step"] for c in history if c["validation_loss"] is not None], [3, 6]
+                    [c["step"] for c in history if "validation/sample_loss" in c], [2, 3, 4, 6]
                 )
+                self.assertEqual([c["step"] for c in history if "validation/loss" in c], [3, 6])
             ref = load_file(root / "reference/epoch-2/model.safetensors")
             got = load_file(root / "interrupted/epoch-2/model.safetensors")
             for key in ref:
@@ -230,9 +235,8 @@ class CudaSFTTest(unittest.TestCase):
             patch.object(cuda, "evaluate", return_value=2.0) as evaluate,
         ):
             args = SimpleNamespace(output=Path(tmp), check_windows=1, micro_tokens=64)
-            checks = [{"step": 20, "sample_loss": 1.0, "validation_loss": None}]
-            self.assertIsNone(
-                cuda.check_validation(self.model, args, self.windows, 40, checks, full=False)
+            self.assertEqual(
+                cuda.check_validation(self.model, args, self.windows, full=False), (2.0, None)
             )
             evaluate.assert_called_once_with(self.model, self.windows[:1], 64)
 

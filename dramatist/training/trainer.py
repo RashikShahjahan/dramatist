@@ -12,6 +12,7 @@ from .checkpoint import export
 from .loss import groups_for_pack, pack_loss
 from .optimizer import lr_factor, make_update
 from .reference import BASE, REVISION, model_reference
+from .tracking import sft_metrics, training_run
 
 __all__ = ["BASE", "REVISION", "prepare_model", "train"]
 
@@ -24,6 +25,11 @@ def prepare_model(model, dtype=mx.bfloat16):
 
 
 def train(args, source, packs, valid):
+    with training_run(args, "sft", backend="mlx", method="full_sft") as run:
+        _train(args, source, packs, valid, run)
+
+
+def _train(args, source, packs, valid, run):
     # Avoid holding on to large freed buffers between variable-length packs.
     mx.set_cache_limit(512 * 2**20)
     mx.random.seed(args.seed)
@@ -34,13 +40,20 @@ def train(args, source, packs, valid):
     # Keep FP32 master weights and Adam moments so small BF16 updates accumulate.
     master = tree_map(lambda p: p.astype(mx.float32), model.trainable_parameters())
     count = sum(p.size for _, p in tree_flatten(master))
-    print(f"Full SFT, {count:,} trainable parameters", flush=True)
     update, state = make_update(master)
     loss_grad = nn.value_and_grad(model, pack_loss)
     total = args.epochs * math.ceil(len(packs) / args.batch_size)
     if args.max_steps:
         total = min(total, args.max_steps)
     step = 0
+    run.config.update(
+        {
+            "trainable_parameters": count,
+            "total_steps": total,
+            "base": base,
+            "revision": revision,
+        }
+    )
     for epoch in range(1, args.epochs + 1):
         rng.shuffle(packs)
         model.train()
@@ -70,13 +83,10 @@ def train(args, source, packs, valid):
             del grads
             processed = sum(len(ids) for pack in batch for ids, _ in pack)
             rate = processed / (time.perf_counter() - started)
-            print(
-                f"epoch {epoch} step {step}/{total} loss {mean:.4f} targets {tokens} "
-                f"lr {lr:.3g} {rate:.0f} tokens/s peak {mx.get_peak_memory() / 1e9:.2f} GB",
-                flush=True,
-            )
-            if step == total:
+            metrics = sft_metrics(step, epoch, mean, tokens, lr, rate, mx.get_peak_memory())
+            if step == total or start + len(batch) == len(packs):
                 break
+            run.log(metrics)
 
         model.eval()
         val_loss = None
@@ -84,7 +94,8 @@ def train(args, source, packs, valid):
             val_loss = sum(
                 pack_loss(model, group).item() for _, group in groups_for_pack(valid)
             ) / sum(len(w[1]) for w in valid)
-            print(f"validation loss {val_loss:.4f}")
+            metrics["validation/loss"] = val_loss
+        run.log(metrics)
         dest = args.output / (
             f"epoch-{epoch}" if start + len(batch) >= len(packs) else f"step-{step}"
         )

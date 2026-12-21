@@ -11,11 +11,10 @@ def settings(args):
     }
 
 
-def save(args, master, optimizer, step, checks):
+def save(args, master, optimizer, step):
     state = {
         "settings": settings(args),
         "step": step,
-        "checks": checks,
         "master": master,
         "optimizer": optimizer.state_dict(),
         "cpu_rng": torch.get_rng_state(),
@@ -38,5 +37,4 @@ def restore(args, weights, master, optimizer):
     torch.set_rng_state(state["cpu_rng"])
     if master[0].is_cuda:
         torch.cuda.set_rng_state(state["cuda_rng"])
-    print(f"Restored step {state['step']}", flush=True)
-    return state["step"], state["checks"]
+    return state["step"]

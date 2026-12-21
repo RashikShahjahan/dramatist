@@ -2,8 +2,27 @@
 
 ```sh
 hf auth login
+wandb login
 dramatist train
 ```
+
+## Training metrics
+
+Local SFT, Modal SFT and RL log to the W&B project `dramatist`, with the output
+directory name as the run name. Override these with `WANDB_PROJECT` and
+`WANDB_NAME`. Use `WANDB_MODE=offline` to save history under `<output>/wandb/`
+for later sync, or `WANDB_MODE=disabled` to skip tracking. Online resumes use
+the run ID in `<output>/wandb-id`. Keep the same project and entity on resume.
+Offline restarts produce separate local histories. Planning starts no run.
+
+For Modal, create a Modal secret named `wandb` containing `WANDB_API_KEY`
+and any W&B overrides. For offline or disabled workers, set `WANDB_MODE` in
+that secret instead. The worker writes W&B files to the output volume.
+
+Each optimizer update logs loss, learning rate, targets, throughput and peak
+memory under `train/`. Validation shares the corresponding optimizer step.
+
+## Data
 
 The Zero dataset is gated. Request access on its dataset page before using
 the default command. With an authorized local copy, skip login and pass
@@ -148,8 +167,7 @@ With `--val-size 300`, the trainer checks a fixed sample of 64 held-out
 conversations every 20 optimizer steps. It includes all windows from each
 sampled conversation. Full validation runs only after the last update of
 each complete epoch. A flat or rising sample loss does not trigger it.
-Results go to `validation.json`
-in the run directory. These checks report loss without stopping training.
+W&B records `validation/sample_loss` and `validation/loss`. These checks report loss without stopping training.
 
 ```sh
 python train_modal.py --size 450m --lora --epochs 1 --character zero-rebuild --data runs/sft-repair/screened.jsonl \

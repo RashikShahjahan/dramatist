@@ -19,6 +19,7 @@ from dramatist.common.records import save
 from dramatist.models.olmicro import model as olmicro
 from dramatist.training.checkpoint import export
 from dramatist.training.optimizer import lr_factor
+from dramatist.training.tracking import rl_metrics, training_run
 
 from .lora import attach_lora, merge_lora
 from .loss import advantages, log_probs, loss
@@ -160,6 +161,17 @@ def schedule(count, args):
 
 
 async def train(args, prompts, tokenizer, judge, plan):
+    with training_run(
+        args,
+        "rl",
+        backend="mlx",
+        character=plan["character"],
+        reward_version=plan.get("reward", {}).get("version", "v1"),
+    ) as run:
+        await _train(args, prompts, tokenizer, judge, plan, run)
+
+
+async def _train(args, prompts, tokenizer, judge, plan, run):
     mx.set_cache_limit(512 * 2**20)
     mx.random.seed(args.seed)
     policy, reference = models(args)
@@ -190,19 +202,12 @@ async def train(args, prompts, tokenizer, judge, plan):
         master = optimizer.apply_gradients(grads, master)
         policy.update(tree_map(lambda p: p.astype(mx.bfloat16), master))
         mx.eval(policy.trainable_parameters(), master, optimizer.state)
-        batch["metrics"] = {**metrics, "lr": lr}
-        save(path, batch)
         tmp = latest.with_suffix(".tmp.safetensors")
         mx.save_safetensors(
             str(tmp), dict(tree_flatten({"master": master, "optimizer": optimizer.state}))
         )
         tmp.replace(latest)
-        print(
-            f"step {step}/{args.steps} reward {metrics['reward']:.3f} "
-            f"KL {metrics['kl']:.5f} tied groups {metrics['tied_groups']} "
-            f"tokens {metrics['tokens']} lr {lr:.3g}",
-            flush=True,
-        )
+        run.log(rl_metrics(batch, {**metrics, "lr": lr}))
 
     dest = args.output / f"step-{args.steps}"
     if not dest.exists():

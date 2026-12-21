@@ -8,3 +8,4 @@ transformers==5.27.1
 numpy==2.5.5
 onnxruntime==1.32.0
 regex==2026.12.10
+wandb==0.31.3
