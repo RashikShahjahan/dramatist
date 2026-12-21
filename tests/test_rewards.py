@@ -1,15 +1,18 @@
 """Offline checks for scalar, split and archived structured judges."""
 
+import hashlib
 import json
 import tempfile
 import unittest
 from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
-from dramatist.common.endpoints import ROUTER
-from dramatist.common.profiles import CHARACTER, ROOT
+import httpx2 as httpx
+
+from dramatist.common.endpoints import ROUTER, Endpoint
+from dramatist.common.profiles import CHARACTER, ROOT, config
 from dramatist.rl.rewards import WEIGHTS, assess, reward_plan, reward_score, validate_rating
 
 
@@ -37,7 +40,8 @@ class TestRewards(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.plan["reward"]["version"], "v2")
         for name in ("zero", "zero-rebuild"):
             character = ROOT / "characters" / name
-            plan = reward_plan(character)
+            self.assertEqual(reward_plan(character), reward_plan(character, "mc-split"))
+            plan = reward_plan(character, "mc")
             self.assertEqual(plan["reward"]["version"], "mc")
             self.assertEqual(set(plan["reward"]), {"version", "schema"})
             for file in ("core.md", "style.md"):
@@ -55,9 +59,11 @@ class TestRewards(unittest.IsolatedAsyncioTestCase):
                 reward_plan(custom, "v2")
             with self.assertRaises(ValueError):
                 reward_plan(custom, "mc")
+            with self.assertRaises(ValueError):
+                reward_plan(custom, "mc-split")
 
     async def test_baseline_scores_once_and_penalizes_only_repetition(self):
-        plan = reward_plan(CHARACTER)
+        plan = reward_plan(CHARACTER, "mc")
         judge = SimpleNamespace(url=ROUTER, complete=AsyncMock(return_value=8))
         persist = Mock()
         for repeats, expected in [(5, 0.8), (6, -0.2)]:
@@ -80,7 +86,7 @@ class TestRewards(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(schema["schema"]["required"], ["score"])
 
     async def test_tuned_rubric_uses_same_scalar_reward(self):
-        original = reward_plan(CHARACTER)
+        original = reward_plan(CHARACTER, "mc")
         tuned = reward_plan(CHARACTER, "mc-tuned")
         self.assertEqual(tuned["reward"]["version"], "mc-tuned")
         self.assertEqual(tuned["reward"]["schema"], original["reward"]["schema"])
@@ -92,6 +98,34 @@ class TestRewards(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row["reward"], 0.7)
         self.assertEqual(judge.complete.await_count, 1)
         self.assertEqual(judge.complete.await_args.args[0][0]["content"], tuned["rubric"])
+
+    async def test_default_matches_calibrated_split_judge(self):
+        lock = config("rl/axes/lock")
+        plan = reward_plan(ROOT / "characters" / lock["profile"])
+        self.assertEqual(plan["reward"]["version"], lock["version"])
+        self.assertEqual(plan["reward"]["aggregation"], lock["aggregation"])
+        prompts = {}
+        scores = iter([4, 8, 5, 6])
+
+        def handle(request):
+            body = json.loads(request.content)
+            for key in ("model", "temperature", "max_tokens"):
+                self.assertEqual(body[key], lock[key])
+            self.assertEqual(body["reasoning"], {"enabled": lock["reasoning"]})
+            system = body["messages"][0]["content"]
+            axis = next(k for k, v in plan["rubrics"].items() if v == system)
+            prompts[axis] = hashlib.sha256(system.encode()).hexdigest()
+            content = json.dumps({"score": next(scores)})
+            return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+        row = {"text": "I am a man.", "tokens": [1, 2]}
+        with patch.dict("os.environ", {"JUDGE_API_KEY": "test"}):
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+                judge = Endpoint(client, ROUTER, config("rl/default")["judge"], "judge")
+                await assess(judge, plan, self.history, row, Mock())
+        self.assertEqual(prompts, lock["prompt_sha256"])
+        self.assertEqual(row["score"], 5.75)
+        self.assertEqual(row["reward"], 0.575)
 
     async def test_split_resumes_without_exposing_other_scores(self):
         plan = reward_plan(ROOT / "characters/zero-rebuild", "mc-split")

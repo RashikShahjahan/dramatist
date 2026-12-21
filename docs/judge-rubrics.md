@@ -1,11 +1,23 @@
 # Zero judge calibration
 
-The opt-in [four-call reward](reinforcement.md#four-independent-ratings)
-uses Qwen4-35B-A3B to score voice, world consistency, personality and
+New Zero and Zero Rebuild RL runs default to the [four-call reward](reinforcement.md#four-independent-ratings).
+It uses Qwen4-35B-A3B to score voice, world consistency, personality and
 engagement independently. Each call returns one integer from 0 to 10.
 The trainer uses their unrounded mean. This project experiment was inspired
 by the four dimensions in Moving Castles. We chose the scoring format and
 the exact rubric locally.
+
+## Frozen judge
+
+The [calibration lock](../configs/rl/axes/lock.json) pins the benchmarked
+Zero Rebuild prompts for Voice 2, World 2, original personality and
+Engagement 2. It records the source commit, model, decoding settings,
+aggregation and hashes of the four rendered prompts. The original Zero
+profile uses the same criteria with its own character reference.
+The offline test in `tests/test_rewards.py` checks the outgoing requests
+and unrounded mean. Existing plans retain their saved reward versions.
+The lock checks local configuration. Provider updates can still change
+the model's responses.
 
 ## Data and selection
 

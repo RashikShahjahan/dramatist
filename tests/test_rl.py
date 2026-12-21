@@ -216,10 +216,10 @@ class TestRL(unittest.TestCase):
 
     def test_split_update_and_resume(self):
         _, args = self.training_fixture()
-        args.reward_version = "mc-split"
         args.steps = 1
         with patch("builtins.print") as output:
             plan, rows, tok = setup(args)
+        self.assertEqual(plan["reward"]["version"], "mc-split")
         self.assertIn("16 initial judgments", output.call_args.args[0])
         judge = SimpleNamespace(url=ROUTER, complete=AsyncMock(side_effect=list(range(8)) * 2))
         asyncio.run(train(args, rows, tok, judge, plan))
@@ -282,15 +282,17 @@ class TestRL(unittest.TestCase):
 
     def test_mc_resume_keeps_previous_judge(self):
         _, args = self.training_fixture()
+        args.reward_version = "mc"
         args.judge = "qwen/qwen3.6-27b"
         original, _, _ = setup(args)
         args.resume = True
-        args.judge = None
+        args.judge = args.reward_version = None
         self.assertEqual(setup(args)[0], original)
         self.assertEqual(args.judge, "qwen/qwen3.6-27b")
 
     def test_train_resume_export(self):
         base, args = self.training_fixture()
+        args.reward_version = "mc"
         args.judge = None
         plan, rows, tok = setup(args)
         self.assertEqual(plan["reward"]["version"], "mc")

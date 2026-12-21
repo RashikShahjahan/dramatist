@@ -69,7 +69,7 @@ def rubric(character, version="mc"):
 def reward_plan(character, version=None):
     zero = character in (ROOT / "characters/zero", ROOT / "characters/zero-rebuild")
     if version is None:
-        version = "mc" if zero else "v1"
+        version = "mc-split" if zero else "v1"
     if version == "v1":
         return {"rubric": rubric(character, "v1")}
     if not zero:

@@ -114,7 +114,7 @@ def main():
     parser.add_argument(
         "--reward-version",
         choices=("mc", "mc-tuned", "mc-split", "v1", "v2"),
-        help="Zero defaults to mc. mc-split calls the judge four times per reply. "
+        help="Zero defaults to mc-split (four calls per reply). Use mc for one call. "
         "Other profiles use v1. Resume follows the saved plan.",
     )
     parser.add_argument("--concurrency", type=int, default=8, help="Parallel judge requests")
@@ -122,7 +122,7 @@ def main():
     parser.add_argument("--resume", action="store_true", help="Continue matching run or plan")
     defaults = config("rl/default")
     default_judge = defaults.pop("judge")
-    parser.add_argument("--judge", help=f"Override the judge. New mc runs use {default_judge}.")
+    parser.add_argument("--judge", help=f"Override the judge. New runs use {default_judge}.")
     for key, value in defaults.items():
         parser.add_argument(
             "--" + key.replace("_", "-"),

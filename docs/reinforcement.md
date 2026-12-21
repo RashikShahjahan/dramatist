@@ -39,8 +39,10 @@ Inspect the counts and selected histories before training.
 ## 2. Preview and run
 
 Preview a one-update pilot with four candidate replies per prompt. The first command
-writes a plan with the model and prompt hashes, settings and rendered judge rubric.
-The second runs it and sends eight judge requests before retries.
+writes a plan with the model and prompt hashes, settings and rendered judge prompts.
+For Zero and Zero Rebuild, the second command sends **32 judge requests**
+before retries, four per reply. Use `--reward-version mc` on the first
+command to select the single-call baseline instead.
 
 ```sh
 dramatist reinforce --model runs/sft/epoch-3 --prompts runs/sft-prompts.json \
@@ -54,9 +56,10 @@ engaged replies. A group of equal scores gives no preference signal. Check for
 excessive truncation before using a short token budget.
 
 The full run below starts from the SFT checkpoint. The default batch size counts
-**eight completions per update**, two prompts with four candidates each. That is
-**2,400 judgments** across 300 updates before retries. For eight prompts
-per update use `--batch-size 32`, which costs 9,600 judgments before retries.
+**eight completions per update**, two prompts with four candidates each.
+New Zero runs use `mc-split` with Qwen4-35B-A3B. The default 300 updates
+produce 2,400 replies and **9,600 initial judge requests** before retries.
+For eight prompts per update, `--batch-size 32` gives 38,400 requests.
 
 ```sh
 dramatist reinforce --model runs/sft/epoch-3 --prompts runs/sft-prompts.json --output runs/rl-sft
@@ -68,10 +71,34 @@ This file holds the FP32 adapter weights and AdamW state. The final merged check
 is `runs/rl-sft/step-300/`. A run directory also contains the sampled text, token IDs,
 behavior log probabilities, rewards, advantages and metrics. Treat it as training data.
 
+### Four independent ratings
+
+For Zero and Zero Rebuild, `--reward-version mc-split` is the default.
+This reward makes **four judge requests
+per completion**, or **9,600 initial requests** for 300 steps at batch size
+eight. Each request uses the same history and candidate. No axis sees the
+other scores. The [shared prompt](../configs/rl/axes/template.md) includes
+the character reference and one set of criteria for
+[voice](../configs/rl/axes/voice.md),
+[world consistency](../configs/rl/axes/world_frame.md),
+[personality](../configs/rl/axes/personality.md) or
+[engagement](../configs/rl/axes/engagement.md).
+
+The trainer averages the four integers without rounding, divides by ten
+and applies the usual repetition penalty once. Each score, including a zero, carries
+one quarter of the weight. The [benchmark](judge-rubrics.md) uses separate
+thresholds for reporting breaks. These thresholds never change the reward.
+
+Use `--plan-only` to inspect all four prompts before spending credits.
+The trainer records each result in `axis_scores` as it arrives and reports
+per-axis means in the step's `metrics.dimensions`. Resume skips saved
+ratings. Each rollout issues requests sequentially within the existing
+concurrency limit. Changing any prompt requires a new plan.
+
 ### Moving Castles baseline
 
-New Zero runs use `--reward-version mc` and default to Qwen4-35B-A3B.
-Use `--judge qwen/qwen3.6-27b` to reproduce the earlier baseline.
+Use `--reward-version mc` for the single-call baseline with Qwen4-35B-A3B.
+Add `--judge qwen/qwen3.6-27b` to reproduce the earlier judge choice.
 Following [Moving Castles, sections 2 and 5.1](https://movingcastles.world/posts/zero),
 the judge scores each completion once against the character bible. It gives
 one overall fidelity score from 0 to 10, considering voice, world frame,
@@ -92,36 +119,12 @@ Use `--reward-version mc-tuned` to opt into the
 [calibrated Zero rubric](../configs/rl/rubric-mc-tuned.md). It keeps the
 same single score, reference material and local penalty. The instructions
 use examples to distinguish refusals, practical assistance, identity breaks,
-and recovery after earlier mistakes. New runs still default to `mc`.
+and recovery after earlier mistakes.
 On 800 validation replies from the repaired Zero SFT, Qwen4-35B-A3B's
 Spearman correlation with one AI reviewer's grades increased from 0.479
 to 0.565. Only 16 of the 45 replies it scored zero were annotated as hard
 breaks. Use the score for ranking. Treat a zero as a review signal.
 This comparison did not measure downstream training performance.
-
-### Four independent ratings
-
-For Zero or Zero Rebuild, add `--reward-version mc-split` to the
-`reinforce` command. This experimental reward makes **four judge requests
-per completion**, or **9,600 initial requests** for 300 steps at batch size
-eight. Each request uses the same history and candidate. No axis sees the
-other scores. The [shared prompt](../configs/rl/axes/template.md) includes
-the character reference and one set of criteria for
-[voice](../configs/rl/axes/voice.md),
-[world consistency](../configs/rl/axes/world_frame.md),
-[personality](../configs/rl/axes/personality.md) or
-[engagement](../configs/rl/axes/engagement.md).
-
-The trainer averages the four integers without rounding, divides by ten
-and applies the usual repetition penalty once. Each score, including a zero, carries
-one quarter of the weight. The [benchmark](judge-rubrics.md) uses separate
-thresholds for reporting breaks. These thresholds never change the reward.
-
-Use `--plan-only` to inspect all four prompts before spending credits.
-The trainer records each result in `axis_scores` as it arrives and reports
-per-axis means in the step's `metrics.dimensions`. Resume skips saved
-ratings. Each rollout issues requests sequentially within the existing
-concurrency limit. Changing any prompt requires a new plan.
 
 ### Older runs
 
