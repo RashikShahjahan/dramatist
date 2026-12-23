@@ -9,17 +9,17 @@ MODELS = ("base", "sft", "rl")
 STOPS = ("<|im_end|>", "<|im_start|>", "<|endoftext|>")
 
 
-def recipients(turn):
+def recipients(turn, keys):
     # Older saved comparisons always went to all three models.
     target = turn.get("target", "all")
     if target == "all":
-        return MODELS
-    if target not in MODELS:
-        raise ValueError("Choose Base, SFT, RL or all models")
+        return keys
+    if target not in keys:
+        raise ValueError("Choose one of the selected models or all models")
     return (target,)
 
 
-def validate(request):
+def validate(request, keys=MODELS):
     if not isinstance(request, dict) or not isinstance(request.get("turns"), list):
         raise TypeError("Expected a conversation")
     for key, low, high in (
@@ -40,28 +40,49 @@ def validate(request):
         text.encode("utf-8")
 
     check(request.get("prompt"), user=True)
-    selected = recipients(request)
+    seed = request.get("seed")
+    if seed is not None and (type(seed) is not int or not 0 <= seed < 2**32):
+        raise ValueError("Expected a 32-bit unsigned seed")
+    selected = recipients(request, keys)
     for turn in request["turns"]:
         if not isinstance(turn, dict) or not isinstance(turn.get("replies"), dict):
             raise TypeError("Incomplete conversation")
         check(turn.get("prompt"), user=True)
-        if set(turn["replies"]) != set(recipients(turn)):
+        if set(turn["replies"]) != set(recipients(turn, keys)):
             raise ValueError("Replies must match the selected models")
         for reply in turn["replies"].values():
             check(reply)
     return selected
 
 
+def selection(request, catalog):
+    keys = request.get("models") if isinstance(request, dict) else None
+    if (
+        not isinstance(keys, list)
+        or not 1 <= len(keys) <= 3
+        or any(not isinstance(k, str) or k not in catalog for k in keys)
+        or len(set(keys)) != len(keys)
+    ):
+        raise ValueError("Select one to three different models from the catalog.")
+    return validate(request, keys)
+
+
+def messages(request, name):
+    for turn in request["turns"]:
+        if name in turn["replies"]:
+            yield {"role": "user", "content": turn["prompt"]}
+            yield {"role": "assistant", "content": turn["replies"][name]}
+    yield {"role": "user", "content": request["prompt"]}
+
+
 def chatml(request, name):
     # The original base has no chat template. Give it the same boundaries as SFT.
-    parts = []
-    for turn in request["turns"]:
-        if name not in turn["replies"]:
-            continue
-        parts.append(f"<|im_start|>user\n{turn['prompt']}<|im_end|>\n")
-        parts.append(f"<|im_start|>assistant\n{turn['replies'][name]}<|im_end|>\n")
-    parts.append(f"<|im_start|>user\n{request['prompt']}<|im_end|>\n<|im_start|>assistant\n")
-    return "".join(parts)
+    return (
+        "".join(
+            f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in messages(request, name)
+        )
+        + "<|im_start|>assistant\n"
+    )
 
 
 class Checkpoint:
@@ -95,29 +116,38 @@ class Checkpoint:
             max_tokens=limit,
             sampler=sampler(seed, request["temperature"], request["presence_penalty"]),
         )
-        ids = []
-        for token, _ in tokens:
-            finish = None
-            if token in self.stops:
-                finish = "stop"
-            else:
-                ids.append(token)
-                if len(ids) == limit:
-                    finish = "length"
-            # Send snapshots so partial UTF-8 at the end of one update can be corrected.
-            if finish or len(ids) % 4 == 1:
-                yield {"text": self.tokenizer.decode(ids), "tokens": len(ids), "finish": finish}
-            else:
-                yield None
-            if finish:
-                return
+        yield from snapshots((token for token, _ in tokens), self.tokenizer, self.stops, limit)
+
+
+def snapshots(tokens, tokenizer, stops, limit):
+    ids = []
+    for token in tokens:
+        finish = None
+        if token in stops:
+            finish = "stop"
+        else:
+            ids.append(token)
+            if len(ids) == limit:
+                finish = "length"
+        # Snapshots can correct partial UTF-8 at the end of an earlier update.
+        if finish or len(ids) % 4 == 1:
+            yield {"text": tokenizer.decode(ids), "tokens": len(ids), "finish": finish}
+        else:
+            yield None
+        if finish:
+            return
 
 
 def compare(models, request):
-    selected = validate(request)
-    seed = secrets.randbits(32)
+    yield from local_updates(models, request, validate(request))
+
+
+def local_updates(models, request, selected):
+    seed = request.get("seed")
+    if seed is None:
+        seed = secrets.randbits(32)
     streams = [models[name].reply(chatml(request, name), seed, request) for name in selected]
-    # Advance each active model once per round on one MLX thread.
+    # Advance each active model once per round on one device thread.
     for updates in zip_longest(*streams):
         batch = {name: row for name, row in zip(selected, updates, strict=True) if row}
         if batch:

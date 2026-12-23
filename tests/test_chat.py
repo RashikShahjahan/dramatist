@@ -44,8 +44,12 @@ class ChatTests(unittest.TestCase):
     @unittest.skipUnless((ROOT / RL).is_dir(), "Local Zero weights unavailable")
     def test_local_zero_checkpoint_matches_lock(self):
         for name, expected in ZERO["checkpoint_sha256"].items():
-            with self.subTest(name=name), (ROOT / RL / name).open("rb") as file:
-                self.assertEqual(hashlib.file_digest(file, "sha256").hexdigest(), expected)
+            with self.subTest(name=name):
+                path = ROOT / RL / name
+                if name == "model.safetensors" and not path.exists():
+                    self.skipTest("Local Zero weights unavailable")
+                with path.open("rb") as file:
+                    self.assertEqual(hashlib.file_digest(file, "sha256").hexdigest(), expected)
 
     def test_single_recipient_only_runs_that_checkpoint(self):
         for name in MODELS:

@@ -32,6 +32,59 @@ Filtering sends uncached character replies to OpenRouter for paid marker checks.
 Reinforcement learning sends each sampled reply and its history to a paid
 reward judge by default. Use `dramatist reinforce --plan-only` to preview the cost in requests.
 
+## Zero Playground
+
+Build the React website once from the repository root with Node.js 22.12+ and npm.
+Rebuild after changing the frontend.
+
+```sh
+npm --prefix web ci
+npm --prefix web run build
+dramatist playground
+```
+
+Open [Zero Playground](http://127.0.0.1:8766). The Python server binds to loopback
+and serves the built site and streaming API. It scans `runs/zero-*/` recursively
+for Olmicro exports containing `config.json`, `tokenizer.json` and
+`model.safetensors`, plus locally cached Olmicro bases. It skips archived
+runs without weights. Restart to rescan. Use `--runs DIR` for another runs root
+or repeat `--checkpoint DIR` to add individual exports. Local weights load on
+first use. Allow extra time for the first message.
+
+Choose **Models** for one to three variants. Send the same prompt to all, or use
+A, B or C to address one. Each model receives only its own prior turns. Changing
+the lineup starts a fresh conversation. **History** stays in this browser.
+Use **Parameters** to set temperature, presence penalty, reply length and
+an optional fixed seed. Regenerate uses the current settings and the last
+prompt's original recipients. Export JSON includes the model IDs, settings
+and replies. Timings include model loading and network latency.
+
+### Compare all seven Zero checkpoints
+
+See [Serving Zero](docs/zero-serving.md) for the local MLX catalog and
+private Modal setup. Run `python -m dramatist.chat.zero_weights` to check
+the pinned exports offline. After deploying, `dramatist playground --modal`
+routes comparisons through one private GPU worker.
+
+### Connect an OpenAI-compatible server
+
+Supply the API base URL, including its version prefix. For example, with
+a model server running locally on port 8000, run
+
+```sh
+dramatist playground --api-base http://127.0.0.1:8000/v1
+```
+
+Alternatively set `ZERO_API_BASE` in the server environment. Set `ZERO_API_KEY`
+there if the API needs a bearer token. The Python backend keeps the key and
+requests `GET /models` at startup. To skip discovery, pass one or more
+`--api-model MODEL_ID` flags. Add `--api-only` to omit local models. The
+server must accept streaming `POST /chat/completions` with temperature,
+presence penalty and max tokens. A seed is sent only when specified.
+
+Selecting an API model sends its prompts and conversation context to that
+server and may incur charges. Local MLX inference stays on the Mac.
+
 ## Chat with Base, SFT and RL
 
 From the repository root, run `dramatist chat` and open

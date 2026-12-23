@@ -7,6 +7,7 @@ from importlib import import_module
 
 COMMANDS = (
     "chat",
+    "playground",
     "simulate",
     "generate",
     "filter",

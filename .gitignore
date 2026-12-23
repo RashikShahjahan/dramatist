@@ -8,3 +8,5 @@ runs/
 build/
 dist/
 wandb/
+
+web/node_modules/

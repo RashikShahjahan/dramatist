@@ -20,7 +20,7 @@ include = ["dramatist*", "characters", "partners", "configs"]
 
 [tool.setuptools.package-data]
 "*" = ["**/*.md", "**/*.json"]
-"dramatist.chat" = ["*.html", "*.css", "*.js"]
+"dramatist.chat" = ["*.html", "*.css", "*.js", "dist/*.html", "dist/assets/*"]
 
 [tool.ruff]
 line-length = 100
