@@ -27,8 +27,11 @@ class TestRepeatCollection(unittest.IsolatedAsyncioTestCase):
                 trainer.preserve_state(latest, 25)
 
     async def test_resume_on_archived_step(self):
-        cfg = config("rl/zero-repeat")
-        plan = zero_repeat.make_plan(cfg, "275m")
+        for name, size in [("rl/zero-repeat", "275m"), ("rl/zero-e3", "450m")]:
+            with self.subTest(name=name, size=size):
+                await self.check_resume(zero_repeat.make_plan(config(name), size))
+
+    async def check_resume(self, plan):
         args = SimpleNamespace(rollouts=4, concurrency=1)
         motif = "What do you gain from that?"
         prompts = [
@@ -77,7 +80,8 @@ class TestRepeatCollection(unittest.IsolatedAsyncioTestCase):
 
             result = await collect()
             self.assertEqual(judge.complete.await_count, 32)
-            self.assertAlmostEqual(result["groups"][0]["replies"][0]["reward"], 0.62)
+            expected = 0.7 - plan["reward"]["penalties"]["motif"]
+            self.assertAlmostEqual(result["groups"][0]["replies"][0]["reward"], expected)
             self.assertLess(result["groups"][0]["replies"][0]["advantage"], 0)
             partial = read_json(path)
             del partial["groups"][0]["replies"][0]["axis_scores"]["voice"]

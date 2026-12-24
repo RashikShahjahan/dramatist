@@ -75,7 +75,7 @@ async def collect(path, policy, tokenizer, prompts, indices, judge, plan, args, 
         save(path, batch)
 
     slots = asyncio.Semaphore(args.concurrency)
-    repeat = plan.get("reward", {}).get("version") == zero_repeat.VERSION
+    repeat = plan.get("reward", {}).get("version") in zero_repeat.STUDIES
     bank = zero_repeat.recent_replies(path.parent, step) if repeat else ()
 
     async def judge_one(group, row):
@@ -142,7 +142,7 @@ def gradients(policy, reference, batch, args):
     }
     if "deductions" in rows[0]:
         metrics["split_zero_votes"] = sum(0 < r["zero_votes"] < 4 for r in rows)
-        for key in ("within", "duplicate", "opener", "motif", "length"):
+        for key in ("within", "duplicate", "opener", "question", "motif", "length"):
             metrics[f"deduction_{key}"] = fmean(r["deductions"].get(key, 0) for r in rows)
     if "axis_scores" in rows[0]:
         metrics["dimensions"] = {

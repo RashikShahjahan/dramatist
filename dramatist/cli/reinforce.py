@@ -10,7 +10,6 @@ from pathlib import Path
 import httpx2 as httpx
 from tokenizers import Tokenizer
 
-from dramatist.chat.zero import EXPORTS
 from dramatist.common.endpoints import ROUTER, Endpoint
 from dramatist.common.profiles import config, hashes, read_json, resolve
 from dramatist.common.records import save
@@ -24,10 +23,11 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def repeat_plan(args, data, prompts, checkpoint):
-    study = config("rl/zero-repeat")
+def repeat_plan(args, data, prompts, checkpoint, version=zero_repeat.VERSION):
+    study = config(zero_repeat.STUDIES[version])
     if (
-        study["judge"] != inkling.MODEL
+        study["version"] != version
+        or study["judge"] != inkling.MODEL
         or args.judge not in (None, inkling.MODEL)
         or getattr(args, "judge_url", None) not in (None, inkling.URL)
     ):
@@ -36,7 +36,7 @@ def repeat_plan(args, data, prompts, checkpoint):
     if data["character"] != study["character"] or data.get("split") != "train":
         raise ValueError("Only the Zero repeat training split is eligible")
     for size, spec in study["models"].items():
-        model = EXPORTS[spec["export"]]
+        model = zero_repeat.checkpoint(study, size)
         if model.sha256 == checkpoint["model.safetensors"]:
             break
     else:
@@ -45,6 +45,11 @@ def repeat_plan(args, data, prompts, checkpoint):
         model.hashes()[k] != v for k, v in checkpoint.items()
     ):
         raise ValueError("Mismatched SFT checkpoint, tokenizer or prompt source")
+    if (
+        version == zero_repeat.E3_VERSION
+        and zero_repeat.check_e3_split(size, "train", args.prompts) != data
+    ):
+        raise ValueError("Training prompts changed during preparation")
     if (
         len(prompts) != len(data["prompts"])
         or len({p["case"] for p in prompts}) != len(prompts)
@@ -62,6 +67,13 @@ def repeat_plan(args, data, prompts, checkpoint):
 
 def setup(args):
     data = read_json(args.prompts)
+    manifest = args.output / "plan.json"
+    previous = read_json(manifest) if args.resume else None
+    version = getattr(args, "reward_version", None)
+    if previous is not None and version is None:
+        version = previous.get("reward", {}).get("version", "v1")
+    if data.get("reward_version") == zero_repeat.E3_VERSION and version != zero_repeat.E3_VERSION:
+        raise ValueError(f"Epoch-three data requires --reward-version {zero_repeat.E3_VERSION}")
     if (
         data["settings"].get("development") is not True
         or data["settings"].get("no_prompt") is not True
@@ -80,14 +92,9 @@ def setup(args):
     if any(tok.token_to_id(t) is None for t in ("<|im_start|>", "<|im_end|>")):
         raise ValueError("Expected ChatML tokenizer")
     prompts = prepare(data, tok, args.max_prompt_tokens)
-    manifest = args.output / "plan.json"
-    previous = read_json(manifest) if args.resume else None
-    version = getattr(args, "reward_version", None)
-    if previous is not None and version is None:
-        version = previous.get("reward", {}).get("version", "v1")
     settings = previous["settings"] if previous is not None else config("rl/default")
-    if version == zero_repeat.VERSION and previous is None:
-        settings = config("rl/zero-repeat")["settings"]
+    if version in zero_repeat.STUDIES and previous is None:
+        settings = config(zero_repeat.STUDIES[version])["settings"]
     for key in ("learning_rate", "beta"):
         if not hasattr(args, key):
             setattr(args, key, settings[key])
@@ -97,8 +104,8 @@ def setup(args):
         name: digest(model / name)
         for name in ("model.safetensors", "config.json", "tokenizer.json")
     }
-    if version == zero_repeat.VERSION:
-        reward = repeat_plan(args, data, prompts, checkpoint)
+    if version in zero_repeat.STUDIES:
+        reward = repeat_plan(args, data, prompts, checkpoint, version)
     else:
         if hasattr(args, "judge_url") and args.judge_url is None:
             args.judge_url = ROUTER
@@ -151,7 +158,7 @@ def setup(args):
 async def run(args, plan, prompts, tokenizer):
     from dramatist.rl.trainer import train
 
-    if plan.get("reward", {}).get("version") == zero_repeat.VERSION:
+    if plan.get("reward", {}).get("version") in zero_repeat.STUDIES:
         judge = await inkling.InklingJudge(args.output / "usage.jsonl", args.concurrency).connect()
         return await train(args, prompts, tokenizer, judge, plan)
     async with httpx.AsyncClient(timeout=180) as client:
@@ -169,9 +176,10 @@ def main():
     parser.add_argument("--judge-url", help="HTTP judge endpoint for standard rewards")
     parser.add_argument(
         "--reward-version",
-        choices=("mc", "mc-tuned", "mc-split", "v1", "v2", zero_repeat.VERSION),
+        choices=("mc", "mc-tuned", "mc-split", "v1", "v2", *zero_repeat.STUDIES),
         help="Zero defaults to mc-split (four calls per reply). Use mc for one call. "
-        "Other profiles use v1. zero-repeat-v1 uses the study settings and free Inkling via Tinker. Resume follows the saved plan.",
+        "Other profiles use v1. zero-e3-v1 (epoch 3) and zero-repeat-v1 (older controls) "
+        "use study settings and free Inkling via Tinker. Resume follows the saved plan.",
     )
     parser.add_argument("--concurrency", type=int, default=8, help="Parallel judge requests")
     parser.add_argument("--plan-only", action="store_true", help="Validate and save plan offline")
@@ -201,9 +209,9 @@ def main():
     try:
         saved = read_json(args.output / "plan.json") if args.resume else {}
         version = args.reward_version or saved.get("reward", {}).get("version")
-        if version == zero_repeat.VERSION:
-            study = saved["settings"] if args.resume else config("rl/zero-repeat")["settings"]
-            defaults = {key: study[key] for key in defaults}
+        if version in zero_repeat.STUDIES:
+            study = saved if args.resume else config(zero_repeat.STUDIES[version])
+            defaults = {key: study["settings"][key] for key in defaults}
         for key, value in defaults.items():
             if not hasattr(args, key):
                 setattr(args, key, value)

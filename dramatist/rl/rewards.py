@@ -125,8 +125,8 @@ async def assess(judge, plan, history, row, persist, *, bank=()):
     version = plan.get("reward", {}).get("version", "v1")
     if version == "v2":
         await legacy_v2.assess(judge, plan, history, row, persist, request)
-    elif version in ("mc-split", zero_repeat.VERSION):
-        if version == zero_repeat.VERSION:
+    elif version == "mc-split" or version in zero_repeat.STUDIES:
+        if version in zero_repeat.STUDIES:
             key = zero_repeat.score_key(plan, history, row["text"])
             if row.get("axis_scores") and row.get("score_key") != key:
                 raise ValueError("Cached judgments do not match judge, rubric or dialogue")
@@ -143,7 +143,7 @@ async def assess(judge, plan, history, row, persist, *, bank=()):
             if axis not in scores:
                 scores[axis] = await score(judge, plan["rubrics"][axis], history, row["text"])
                 persist()
-        if version == zero_repeat.VERSION:
+        if version in zero_repeat.STUDIES:
             result = zero_repeat.aggregate(
                 plan["reward"], scores, history, row["text"], row["tokens"], bank
             )

@@ -6,21 +6,65 @@ import math
 import re
 from collections import Counter
 
-from dramatist.chat.zero import EXPORTS
-from dramatist.common.profiles import ROOT, read_json
-from dramatist.rl import rewards
+from dramatist.chat.zero import EXPORTS, Export
+from dramatist.common.profiles import ROOT, config, read_json
+from dramatist.rl import inkling, rewards
 
 VERSION = "zero-repeat-v1"
+E3_VERSION = "zero-e3-v1"
+STUDIES = {VERSION: "rl/zero-repeat", E3_VERSION: "rl/zero-e3"}
+
+
+def e3_selection():
+    selection = read_json(ROOT / "docs/zero-rl-selection.json")
+    if (
+        selection["epoch"] != 3
+        or selection["step"] != 522
+        or selection["method"] != "lora_sft"
+        or selection["rank"] != 64
+    ):
+        raise ValueError("Expected the selected rank-64 Zero SFT epoch 3, step 522")
+    return selection
+
+
+def checkpoint(study, size):
+    """Reuse the serving export's config and tokenizer checks without changing its catalog."""
+    if study["version"] == E3_VERSION:
+        row = e3_selection()["models"][size]
+        return Export(
+            size, "sft", "Epoch 3", row["path"].removeprefix("runs/"), row["model_sha256"]
+        )
+    return EXPORTS[study["models"][size]["export"]]
+
+
+def check_e3_split(size, split, path):
+    """Verify the whole file, including message text, before using a fixed study split."""
+    pins = config("rl/zero-e3-data")[size]
+    raw = path.read_bytes()
+    if split not in ("train", "development") or hashlib.sha256(raw).hexdigest() != pins[split]:
+        raise ValueError(f"Expected the pinned {size} epoch-three {split} split")
+    data = json.loads(raw)
+    if (
+        data.get("reward_version") != E3_VERSION
+        or data.get("split") != split
+        or data.get("model_sha256") != e3_selection()["models"][size]["model_sha256"]
+    ):
+        raise ValueError(f"Mismatched {size} epoch-three {split} data")
+    return data
 
 
 def make_plan(config, size):
     spec = config["models"][size]
-    if config["version"] != VERSION or not config["judge"].endswith(":free"):
+    if (
+        config["version"] not in STUDIES
+        or not config["judge"].endswith(":free")
+        or (config["version"] == E3_VERSION and config["judge"] != inkling.MODEL)
+    ):
         raise ValueError("Expected Zero repeat study with free Tinker judge")
     return {
         "rubrics": rubrics(config, size),
         "reward": {
-            "version": VERSION,
+            "version": config["version"],
             "schema": rewards.SCHEMA,
             "judge": config["judge"],
             "size": size,
@@ -66,7 +110,7 @@ def rubrics(config, size):
         or not math.isclose(sum(weights.values()), 1)
         or min(weights.values()) < 0
         or sum(spec["per_split"].values()) != 200
-        or EXPORTS[spec["export"]].stage != "sft"
+        or checkpoint(config, size).stage != "sft"
     ):
         raise ValueError("Invalid Zero repeat profile")
     base = rewards.axis_rubrics(ROOT / "characters" / config["character"])
@@ -95,6 +139,16 @@ def grams(text):
     return {tuple(seq[i : i + 4]) for i in range(len(seq) - 3)}
 
 
+def questions(text):
+    """Find questions of three or more words. Treat contractions as one word."""
+    found = set()
+    for sentence in re.findall(r"[^.!?]+\?", text):
+        question = words(sentence.replace("'", "").replace("’", ""))
+        if len(question.split()) >= 3:
+            found.add(question)
+    return found
+
+
 def aggregate(spec, scores, history, candidate, tokens, bank):
     """The frozen bank contains the first sample per prior history in order."""
     if set(scores) != set(rewards.AXES):
@@ -120,6 +174,10 @@ def aggregate(spec, scores, history, candidate, tokens, bank):
     protected = direct and assertion
     if protected and sum(words(p) == words(candidate) for p in previous) < 2:
         repeat = None
+    if "question" in penalties and penalties["question"] > penalties.get(repeat, 0):
+        asked = questions(candidate)
+        if asked and any(asked & questions(p) for p in previous):
+            repeat = "question"
     if repeat:
         components[repeat] = penalties[repeat]
     recent = bank[-50:]

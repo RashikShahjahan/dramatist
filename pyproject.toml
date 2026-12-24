@@ -19,10 +19,13 @@ dramatist = "dramatist.cli:main"
 dependencies = {file = ["requirements.txt"]}
 
 [tool.setuptools.packages.find]
-include = ["dramatist*", "characters", "partners", "configs"]
+include = ["dramatist*", "characters", "partners", "configs", "docs"]
 
 [tool.setuptools.package-data]
-"*" = ["**/*.md", "**/*.json"]
+"characters" = ["**/*.md", "**/*.json"]
+"partners" = ["**/*.md", "**/*.json"]
+"configs" = ["**/*.md", "**/*.json"]
+"docs" = ["zero-rl-selection.json"]
 "dramatist.chat" = ["*.html", "*.css", "*.js", "dist/*.html", "dist/assets/*"]
 
 [tool.ruff]
