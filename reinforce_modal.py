@@ -20,14 +20,14 @@ def fingerprint(plan):
     return hashlib.sha256(json.dumps(portable, sort_keys=True).encode()).hexdigest()
 
 
-def preflight():
+def preflight(sizes=SIZES):
     from dramatist.common.profiles import ROOT as project
     from dramatist.common.profiles import hashes, read_json
     from dramatist.rl import inkling, zero_group, zero_repeat
 
     study = zero_group.study()
     expected = {}
-    for size in SIZES:
+    for size in sizes:
         data = zero_repeat.check_e3_split(size, "train", ROOT / size / "train.json")
         plan = read_json(ROOT / size / "variant-b/rl/plan.json")
         frozen = zero_repeat.make_plan(study, size)
@@ -49,7 +49,16 @@ def preflight():
     return expected
 
 
-async def worker(size, expected):
+def check_resume(vault, step):
+    if step < 1 or not (vault / "latest.safetensors").is_file():
+        raise ValueError("A saved optimizer state is required for an isolated resume")
+    if (vault / "complete.json").exists() or not (vault / "plan.json").is_file():
+        raise ValueError("Expected an unfinished training plan")
+    if json.loads((vault / "progress.json").read_text())["step"] != step:
+        raise ValueError("Progress changed since the requested checkpoint")
+
+
+async def worker(size, expected, resume_step="0"):
     from dramatist.cli.reinforce import digest, setup
     from dramatist.common.profiles import read_json
     from dramatist.common.records import save
@@ -66,6 +75,9 @@ async def worker(size, expected):
 
     vault = Path("/outputs") / ROOT / size / "variant-b/rl"
     scratch = Path("/tmp") / f"variant-b-{size}"
+    resume_step = int(resume_step)
+    if resume_step:
+        check_resume(vault, resume_step)
     if (vault / "plan.json").exists():
         if fingerprint(read_json(vault / "plan.json")) != expected:
             raise ValueError("Refusing to resume a different study")
@@ -74,6 +86,13 @@ async def worker(size, expected):
             return
         shutil.copytree(vault, scratch, ignore=shutil.ignore_patterns("*.partial"))
         latest = scratch / "latest.safetensors"
+        if resume_step:
+            import mlx.core as mx
+
+            restored = mx.load(str(latest))["optimizer.step"].item()
+            if restored != resume_step:
+                raise ValueError(f"Requested optimizer step {resume_step}, found {restored}")
+            print(size, "verified recovery optimizer step", restored)
         snapshots = sorted(scratch.glob("state-*.safetensors"))
         if snapshots and latest.exists() and digest(snapshots[-1]) == digest(latest):
             snapshots[-1].unlink()
@@ -98,7 +117,11 @@ async def worker(size, expected):
     judge = await inkling.InklingJudge(scratch / "usage.jsonl", args.concurrency).connect()
     print(size, "connected", judge.model)
     vault.mkdir(parents=True, exist_ok=True)
-    stamps = {}
+    stamps = {
+        src: src.stat().st_mtime_ns
+        for src in scratch.iterdir()
+        if src.is_file() and (vault / src.name).is_file()
+    }
 
     def sync():
         # Keep frequent judge writes and hard links local to the container.
@@ -147,15 +170,20 @@ async def worker(size, expected):
     print(size, "complete", sha)
 
 
-def launch(expected):
+def launch(expected, resume_step=0):
     import modal
 
-    receipt = ROOT / "variant-b-modal.json"
+    suffix = ""
+    if resume_step:
+        if len(expected) != 1 or resume_step < 1:
+            raise ValueError("Isolated recovery requires one size and a positive step")
+        suffix = f"-{next(iter(expected))}-from-{resume_step}"
+    receipt = ROOT / f"variant-b-modal{suffix}.json"
     if receipt.exists():
         raise RuntimeError(f"Check the existing call in {receipt} before resubmitting")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     secret = modal.Secret.from_name("dramatist-tinker", required_keys=["TINKER_API_KEY"])
-    app = modal.App("dramatist-zero-e3-b")
+    app = modal.App("dramatist-zero-e3-b" + suffix)
     volume = modal.Volume.from_name("dramatist-sft")
     deps = [
         x if not x.startswith("mlx==") else x.replace("mlx==", "mlx[cuda12]==")
@@ -212,7 +240,7 @@ def launch(expected):
         serialized=True,
         secrets=[secret],
     )
-    def train(plans):
+    def train(plans, from_step):
         import os
         import subprocess
         import sys
@@ -230,7 +258,15 @@ def launch(expected):
                     OPENBLAS_NUM_THREADS="1",
                 )
                 workers[size] = subprocess.Popen(
-                    [sys.executable, "-u", "/code/reinforce_modal.py", "--worker", size, pin],
+                    [
+                        sys.executable,
+                        "-u",
+                        "/code/reinforce_modal.py",
+                        "--worker",
+                        size,
+                        pin,
+                        str(from_step),
+                    ],
                     env=env,
                     cwd="/code",
                 )
@@ -248,12 +284,13 @@ def launch(expected):
         return results
 
     with modal.enable_output(), app.run(detach=True):
-        call = train.spawn(expected)
+        call = train.spawn(expected, resume_step)
         info = {
             "app": app.app_id,
             "call": call.object_id,
             "revision": revision,
             "plans": expected,
+            "resume_step": resume_step,
             "start": time.time(),
         }
         with receipt.open("x") as f:
@@ -271,7 +308,13 @@ if __name__ == "__main__":
     else:
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument("--launch", action="store_true", help="Start paid GPU training")
+        parser.add_argument("--resume-size", choices=SIZES, help="Recover only this stopped worker")
+        parser.add_argument("--from-step", type=int, help="Require this exact saved optimizer step")
         args = parser.parse_args()
-        plans = preflight()
+        if (args.resume_size is None) != (args.from_step is None) or (
+            args.from_step is not None and args.from_step < 1
+        ):
+            parser.error("Use --resume-size and a positive --from-step together")
+        plans = preflight((args.resume_size,) if args.resume_size else SIZES)
         if args.launch:
-            launch(plans)
+            launch(plans, args.from_step or 0)

@@ -102,6 +102,55 @@ class TestInklingReward(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([row["valid"] for row in self.logs()], [False, True])
         self.assertEqual(self.logs()[-1]["task"], "group_diversity")
 
+    async def test_group_retry_labels_all_four_and_remaps_keys(self):
+        self.sample.side_effect = [
+            response("1,2,3]}"),
+            response("1,2,3]}"),
+            response('9,"C":0,"D":10,"B":9}'),
+        ]
+        data = {
+            "history": [{"role": "user", "content": "Hello"}],
+            "candidates": ["same", "same", "third", "fourth"],
+        }
+        scores = await rewards.request(
+            self.judge,
+            'rubric\nReturn exactly one JSON object with a "scores" array',
+            data,
+            None,
+            zero_group.parse_scores,
+            128,
+        )
+        self.assertEqual(scores, [9, 9, 0, 10])
+        prompt = self.sample.await_args.kwargs["prompt"]
+        self.assertTrue(prompt.endswith('{"A":'))
+        system, user = json.loads(prompt.removesuffix('{"A":'))
+        self.assertIn("rubric", system["content"])
+        self.assertNotIn("array", system["content"])
+        labelled = json.loads(user["content"])
+        self.assertEqual(labelled["history"], data["history"])
+        self.assertEqual(labelled["candidates"], dict(zip("ABCD", data["candidates"])))
+        self.assertEqual([row["format"] for row in self.logs()], ["array", "array", "labelled"])
+
+    async def test_group_retry_never_fills_missing_or_invalid_scores(self):
+        self.sample.side_effect = [
+            response("1,2,3]}"),
+            response("1,2,3,4,5]}"),
+            response('3,"B":2,"C":1,"C":4}'),
+            response('3,"B":2,"C":1,"D":4,"D":5}'),
+            response('3,"B":2,"C":1,"D":false}'),
+            response('3,"B":2,"C":1,"D":11}'),
+        ]
+        with self.assertRaisesRegex(RuntimeError, "after retries"):
+            await rewards.request(
+                self.judge,
+                "rubric",
+                {"candidates": list("abcd")},
+                None,
+                zero_group.parse_scores,
+                128,
+            )
+        self.assertFalse(any(row["valid"] for row in self.logs()))
+
     async def test_strict_retries_and_digit_only_recovery(self):
         self.sample.side_effect = [
             response("11}"),

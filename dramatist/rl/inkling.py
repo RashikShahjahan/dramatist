@@ -14,6 +14,33 @@ URL = "tinker://sampling"
 ATTEMPTS = 6
 
 
+def _label_group(messages):
+    """Change only the output format and label the existing shuffled positions."""
+    system, user = messages
+    payload = json.loads(user["content"])
+    payload["candidates"] = dict(zip("ABCD", payload["candidates"], strict=True))
+    rubric = system["content"].split("\nReturn exactly one JSON object", 1)[0]
+    instruction = (
+        '\nCompare all four alternatives. Return only {"A":a,"B":b,"C":c,"D":d}. '
+        "Replace each lowercase placeholder with an integer from 0 through 10. "
+        "Include each candidate once, even when several have the same score."
+    )
+    return [
+        dict(system, content=rubric + instruction),
+        dict(user, content=json.dumps(payload, ensure_ascii=False)),
+    ]
+
+
+def _label_scores(text):
+    pairs = json.loads(text, object_pairs_hook=lambda items: items)
+    if not text.lstrip().startswith("{") or len(pairs) != zero_group.SIZE:
+        raise ValueError("Expected exactly four labelled scores")
+    scores = dict(pairs)
+    if set(scores) != set("ABCD"):
+        raise ValueError("Expected one score per candidate")
+    return zero_group.validate([scores[key] for key in "ABCD"])
+
+
 class _Renderer:
     """Get the direct-answer header and stop tokens from the installed chat template."""
 
@@ -94,6 +121,8 @@ class InklingJudge:
         payload = json.dumps(messages, ensure_ascii=False, separators=(",", ":")).encode()
         seed = int(hashlib.sha256(payload).hexdigest()[:7], 16)
         prefix = '{"scores":[' if group else '{"score":'
+        original = [dict(m) for m in messages]
+        labelled = False
         for attempt in range(ATTEMPTS):
             if attempt == 1:
                 messages[0]["content"] += (
@@ -101,6 +130,11 @@ class InklingJudge:
                     if group
                     else "\nUse a single integer from 0 through 10 without a denominator or explanation."
                 )
+            if group and attempt == 2:
+                # Repeating the same array prefix can consistently elicit three scores.
+                messages = _label_group(original)
+                prefix = '{"A":'
+                labelled = True
             if attempt == 4 and not group:
                 prefix = ""
                 messages[0]["content"] += (
@@ -123,6 +157,8 @@ class InklingJudge:
                 "valid": False,
                 "seed": seed + attempt,
             }
+            if group:
+                log["format"] = "labelled" if labelled else "array"
             start = time.monotonic()
             try:
                 async with self.slots:
@@ -144,7 +180,7 @@ class InklingJudge:
                     r'\{\s*"score"\s*:\s*(?:10|[0-9])\s*\}', prefix + text
                 ):
                     raise ValueError("Invalid Inkling score")
-                score = parse_json(prefix + text)
+                score = _label_scores(prefix + text) if labelled else parse_json(prefix + text)
                 log["valid"] = True
                 return score
             except Exception as exc:

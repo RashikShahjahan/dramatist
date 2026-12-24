@@ -22,6 +22,8 @@ The [comparison judge](../configs/rl/zero-e3-b.md) sees a shuffled set of four a
 
 The [group scorer](../dramatist/rl/zero_group.py) maps scores back to the original order and caches the comparison with the exact candidates, history, judge and rubric. Only after combining scores does the trainer calculate relative advantages. A shared bonus applied equally to the whole group would cancel out during normalization.
 
+After two unsuccessful array attempts, the sampler labels the same four shuffled positions A through D and asks for one score per label. It rejects duplicates, missing labels and invalid scores. The six-attempt limit still applies. The usage log records which format succeeded.
+
 For each reply let **Q** be its weighted quality score on a 0–1 scale and **D** its comparison rating divided by ten. The starting formula is **Q × (0.8 + 0.2 × D)**. The 20% influence is a provisional choice shared by the three sizes. A quality score of zero stays zero. The training log records the difference between final reward and Q in the existing penalty field. All behavioral judgments come from Inkling.
 
 The earlier `zero-e3-v1` runs are preserved separately. Their deterministic penalties and earlier-chat sample bank are inactive in Variant B. An emerging habit that appears only across unrelated conversations may escape this judge. Inspect that behavior in evaluation.
@@ -58,6 +60,8 @@ The calibration manifests contain 24 synthetic groups per size, balanced across 
 Run `python reinforce_modal.py` from the project root to check the three plans without starting a job. Use a Python environment with Modal and the project dependencies for launch. Add `--launch` to start all three workers on one paid L4. The launcher requires the named Modal secret `dramatist-tinker` with `TINKER_API_KEY` and uses offline W&B logging. It uploads only the training splits alongside the code and profiles. Each worker verifies its original epoch-three export on the `dramatist-sft` volume.
 
 The local receipt `runs/zero-e3/variant-b-modal.json` identifies the detached call. Check that call before moving the receipt for a retry. Workers save progress, judge records, recovery states and final exports under `runs/zero-e3/SIZE/variant-b/rl` on the volume. The latest optimizer state is copied at step 1 and every five steps. A retry resumes matching plans and skips completed exports. The app has a three-hour timeout. Evaluation is a separate operation.
+
+For a single failed worker, first confirm that it exited and that its final sync succeeded. For example, `python reinforce_modal.py --resume-size 275m --from-step 19 --launch` starts a separate app for 275M only. Both the saved progress and the optimizer must match step 19. The app reuses saved rollouts and valid judgments. Its receipt includes the size and step, leaving the original call in place.
 
 ## Reopen a plan later
 
