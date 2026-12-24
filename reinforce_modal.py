@@ -149,16 +149,12 @@ async def worker(size, expected):
 
 def launch(expected):
     import modal
-    from tinker.lib._auth_token_provider import ApiKeyAuthProvider
 
     receipt = ROOT / "variant-b-modal.json"
     if receipt.exists():
         raise RuntimeError(f"Check the existing call in {receipt} before resubmitting")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    provider = ApiKeyAuthProvider.create_or_env() or ApiKeyAuthProvider.create_from_stored()
-    if provider is None:
-        raise RuntimeError("Sign into Tinker before launching")
-    secret = modal.Secret.from_dict({"TINKER_API_KEY": provider.api_key})
+    secret = modal.Secret.from_name("dramatist-tinker", required_keys=["TINKER_API_KEY"])
     app = modal.App("dramatist-zero-e3-b")
     volume = modal.Volume.from_name("dramatist-sft")
     deps = [
@@ -185,7 +181,12 @@ def launch(expected):
             "ls /opt/cuda/include/cuda_bf16.h /opt/cuda/include/crt/host_config.h /opt/cuda/include/cuda/std >/dev/null",
         )
         .env({"CUDA_HOME": "/opt/cuda"})
+        # tml-renderers imports torch even for text-only scoring.
+        .pip_install("torch", index_url="https://download.pytorch.org/whl/cpu")
         .pip_install("tinker==0.43.0", "tml-renderers==0.5.2", "tiktoken==0.14.0")
+        .run_commands(
+            "python -c 'from tml_renderers import renderers; renderers.Inkling2(effort=0.0)'"
+        )
         .add_local_dir("dramatist", "/code/dramatist", ignore=lambda p: p.suffix != ".py")
         .add_local_file("docs/zero-rl-selection.json", "/code/docs/zero-rl-selection.json")
         .add_local_file("reinforce_modal.py", "/code/reinforce_modal.py")

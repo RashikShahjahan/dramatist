@@ -55,7 +55,7 @@ The calibration manifests contain 24 synthetic groups per size, balanced across 
 
 ## Launch training on Modal
 
-Run `python reinforce_modal.py` from the project root to check the three plans without starting a job. Use a Python environment with Modal and the Inkling dependencies for launch. Add `--launch` to start all three workers on one paid L4. The launcher supplies the Tinker login through a temporary Modal secret and uses offline W&B logging. It uploads only the training splits alongside the code and profiles. Each worker verifies its original epoch-three export on the `dramatist-sft` volume.
+Run `python reinforce_modal.py` from the project root to check the three plans without starting a job. Use a Python environment with Modal and the project dependencies for launch. Add `--launch` to start all three workers on one paid L4. The launcher requires the named Modal secret `dramatist-tinker` with `TINKER_API_KEY` and uses offline W&B logging. It uploads only the training splits alongside the code and profiles. Each worker verifies its original epoch-three export on the `dramatist-sft` volume.
 
 The local receipt `runs/zero-e3/variant-b-modal.json` identifies the detached call. Check that call before moving the receipt for a retry. Workers save progress, judge records, recovery states and final exports under `runs/zero-e3/SIZE/variant-b/rl` on the volume. The latest optimizer state is copied at step 1 and every five steps. A retry resumes matching plans and skips completed exports. The app has a three-hour timeout. Evaluation is a separate operation.
 
