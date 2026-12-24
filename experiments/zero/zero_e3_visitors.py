@@ -8,8 +8,8 @@ from dramatist.common.profiles import ROOT, read_json
 from dramatist.common.records import save
 from dramatist.evaluation.scenarios import Benchmark
 from dramatist.rl.zero_repeat import words
-from scripts.collect_zero_e3 import OUTPUT, SEED, STUDY
-from scripts.plan_zero_rl import RAW, RUNS, exclusions, keys, signature
+from experiments.zero.collect_zero_e3 import OUTPUT, SEED, STUDY
+from experiments.zero.plan_zero_rl import RAW, RUNS, exclusions, keys, signature
 
 CARDS = RUNS / "zero-810m-epoch2-custom400"
 SPLITS = ("train", "development")
@@ -143,7 +143,7 @@ CHANGES = [
 
 def denylist():
     denied, sources = exclusions()
-    for pair in read_json(ROOT / "configs/rl/zero-e3-pairs.json"):
+    for pair in read_json(ROOT / "experiments/zero/rl/zero-e3-pairs.json"):
         denied.update(keys([{"content": text} for text in pair["history"]]))
     return denied, sources
 
@@ -208,7 +208,7 @@ def design(size, split, openings, denied):
     feelings = (CARDS / "feelings.txt").read_text().splitlines()[side::2]
     rng.shuffle(feelings)
     threads = (CARDS / "threads.txt").read_text().splitlines()[side::2]
-    facts = read_json(ROOT / "configs/rl/zero-e3-facts.json")
+    facts = read_json(ROOT / "experiments/zero/rl/zero-e3-facts.json")
     world = []
     for topic, n in zip(TOPICS, FACTS[size], strict=True):
         qs = facts[topic][7 * side : 7 * side + 7]

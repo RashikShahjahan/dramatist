@@ -8,14 +8,13 @@ from collections import Counter
 from pathlib import Path
 
 from dramatist.chat.zero import verify
-from dramatist.cli.reinforce import digest
 from dramatist.common.profiles import PARTNER, ROOT, hashes, read_json
-from dramatist.common.records import record_path, save
+from dramatist.common.records import digest, record_path, save
 from dramatist.evaluation import harness, metrics, reply
 from dramatist.evaluation.scenarios import Benchmark
 from dramatist.rl import inkling, zero_group, zero_repeat
-from scripts.collect_zero_e3 import OUTPUT, control
-from scripts.diagnose_zero_sft import describe
+from experiments.zero.collect_zero_e3 import OUTPUT, control
+from experiments.zero.diagnose_zero_sft import describe
 
 STUDY = zero_group.study()
 CHARACTER = ROOT / "characters" / STUDY["character"]

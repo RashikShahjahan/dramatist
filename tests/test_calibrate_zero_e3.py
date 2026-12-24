@@ -10,9 +10,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from dramatist.common.profiles import config, read_json
+from dramatist.common.profiles import read_json
 from dramatist.rl import inkling, rewards, zero_repeat
-from scripts import calibrate_zero_e3 as study
+from experiments.zero import calibrate_zero_e3 as study
+from experiments.zero import config
 
 
 class TestCalibration(unittest.IsolatedAsyncioTestCase):

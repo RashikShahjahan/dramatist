@@ -8,10 +8,11 @@ import time
 from pathlib import Path
 
 from dramatist.chat.zero import verify
-from dramatist.common.profiles import config, read_json
-from dramatist.common.records import save
+from dramatist.common.profiles import read_json
+from dramatist.common.records import digest, save
 from dramatist.rl import zero_repeat
-from scripts.plan_zero_rl import RUNS, sha
+from experiments.zero import config
+from experiments.zero.plan_zero_rl import RUNS
 
 OUTPUT = RUNS / "zero-e3"
 STUDY = config("rl/zero-e3")
@@ -31,10 +32,10 @@ def control(size, *, preview=False):
         or training["data_sha256"] != selected["models"][size]["data_sha256"]
     ):
         raise ValueError(f"Wrong SFT control for {size}")
-    for name, digest in model.hashes().items():
+    for name, expected in model.hashes().items():
         if preview and name == "model.safetensors" and not (path / name).exists():
             continue
-        verify(path / name, digest)
+        verify(path / name, expected)
     return path
 
 
@@ -99,8 +100,8 @@ async def collect(size, batch_size, retry=False, focus=False):
     manifest = {
         "size": size,
         "model_sha256": zero_repeat.e3_selection()["models"][size]["model_sha256"],
-        "visitors_sha256": sha(plan),
-        "collector_sha256": sha(Path(__file__)),
+        "visitors_sha256": digest(plan),
+        "collector_sha256": digest(Path(__file__)),
         "seed": run_seed,
         "settings": DECODE,
         "batch_size": batch_size,

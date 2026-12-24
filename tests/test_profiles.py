@@ -42,6 +42,38 @@ class TestProfiles(unittest.TestCase):
     def cli(self, *args):
         return subprocess.check_output([sys.executable, "-m", "dramatist", *args], text=True)
 
+    def test_help_without_model_backends(self):
+        for command in ("train", "evaluate", "interpret", "generate", "benchmark", "verify"):
+            with self.subTest(command=command):
+                help_text = self.cli(command, "--help")
+                self.assertIn(f"dramatist {command}", help_text)
+                if command == "train":
+                    self.assertIn("Olmicro base size (default: 275m)", help_text)
+
+    def test_sft_evaluation_preview_resumes_offline(self):
+        folder = self.root / "eval"
+        args = (
+            "evaluate",
+            "--model",
+            self.root / "epoch-1",
+            "--no-prompt",
+            "--personas",
+            self.people,
+            "--conversations",
+            "4",
+            "--turns",
+            "2",
+            "--output",
+            folder,
+            "--plan-only",
+        )
+        self.cli(*args)
+        self.cli(*args, "--resume")
+        plan = read_json(folder / "plan.json")
+        self.assertEqual(len(plan["cases"]), 4)
+        self.assertEqual(plan["settings"]["turns"], 2)
+        self.assertIsNone(plan["system"])
+
     def test_simulate_and_evaluate(self):
         trace = self.cli(
             "simulate", "--character", self.character, "--keywords-only", "--json", "Hi"

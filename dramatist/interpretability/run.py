@@ -1,21 +1,15 @@
 """Persist one matched experiment. Add descendants without regenerating the parent."""
 
-import hashlib
 import json
 from pathlib import Path
 
 import numpy as np
 
 from dramatist.common.profiles import config, read_json
-from dramatist.common.records import save
+from dramatist.common.records import digest, save
 
 TEMPERATURE = 0.7
 MAX_TOKENS = 100
-
-
-def digest(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def write_rows(path, rows):
@@ -40,7 +34,7 @@ def prepare(root, character, path, seed):
     from huggingface_hub import snapshot_download
     from tokenizers import Tokenizer
 
-    from dramatist.training.trainer import BASE, REVISION
+    from dramatist.training.reference import BASE, REVISION
 
     from .inference import generate, open_model
 

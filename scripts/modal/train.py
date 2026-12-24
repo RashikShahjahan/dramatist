@@ -1,11 +1,11 @@
 """Run SFT on a single Modal GPU from the repository root."""
 
-import hashlib
 import os
 from pathlib import Path
 
 import modal
 
+from dramatist.common.records import digest
 from dramatist.training.reference import model_reference, reference_hashes
 
 app = modal.App("dramatist-sft")
@@ -57,8 +57,7 @@ def main():
     base, revision = model_reference(args.size)
     print(f"{base} — {'LoRA' if args.lora else 'full'} SFT, {args.micro_tokens} microbatch tokens")
     source = Path(hf_hub_download(base, "tokenizer.json", revision=revision)).parent
-    with path.open("rb") as f:
-        args.data_sha256 = hashlib.file_digest(f, "sha256").hexdigest()
+    args.data_sha256 = digest(path)
     packs, valid = prepare_data(args, path, source)
     if args.plan_only:
         return

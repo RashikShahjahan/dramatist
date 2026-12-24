@@ -5,16 +5,15 @@ import statistics
 import time
 from pathlib import Path
 
-import mlx.core as mx
 import numpy as np
 from huggingface_hub import snapshot_download
-from mlx import nn
 
 from dramatist import training as sft
-from dramatist.models.olmicro import model as olmicro
 
 
 def measure(name, fn, tokens, repeats):
+    import mlx.core as mx
+
     times = []
     peak = 0
     for i in range(repeats + 1):
@@ -39,6 +38,10 @@ def measure(name, fn, tokens, repeats):
 
 def profile(model, n, repeats):
     """Profile one instance of each major component, including input gradients."""
+    import mlx.core as mx
+
+    from dramatist.models.olmicro import model as olmicro
+
     sft.prepare_model(model)
     x = mx.random.normal((1, n, model.args.hidden_size), dtype=mx.bfloat16)
     labels = mx.random.randint(0, model.args.vocab_size, (n // 2,))
@@ -83,6 +86,11 @@ def main():
     args = parser.parse_args()
     if min(args.lengths) < 2 or min(args.repeats, args.segments) < 1:
         parser.error("Use lengths >= 2 and positive repeats and segments")
+    import mlx.core as mx
+    from mlx import nn
+
+    from dramatist.models.olmicro import model as olmicro
+
     print(mx.device_info()["device_name"])
     path = args.model or Path(
         snapshot_download(

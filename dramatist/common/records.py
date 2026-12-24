@@ -1,4 +1,11 @@
+import hashlib
 import json
+
+
+def digest(path):
+    """Hash an input or checkpoint without reading the entire file into memory."""
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def save(path, value):

@@ -13,13 +13,14 @@ import httpx2 as httpx
 import mlx.core as mx
 from tokenizers import Tokenizer, models, pre_tokenizers
 
-from dramatist.cli.reinforce import main, setup
+from dramatist.cli.reinforce import main
 from dramatist.common.endpoints import ROUTER, Endpoint
 from dramatist.common.profiles import CHARACTER, PARTNER, config, provenance, read_json
 from dramatist.common.records import save
 from dramatist.models.olmicro import model as olmicro
 from dramatist.rl.harvest import harvest, prepare
 from dramatist.rl.loss import advantages, log_probs, objective
+from dramatist.rl.planning import setup
 from dramatist.rl.rewards import parse_score, repetition_penalty, score
 from dramatist.rl.rollout import sample
 from dramatist.rl.trainer import train

@@ -10,16 +10,17 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from tokenizers import Tokenizer
 
 from dramatist.chat.zero import TOKENIZER, verify
-from dramatist.common.profiles import ROOT, config, hashes, read_json
-from dramatist.common.records import save
+from dramatist.common.profiles import ROOT, hashes, read_json
+from dramatist.common.records import digest, save
 from dramatist.evaluation.scenarios import Benchmark
 from dramatist.rl import zero_group, zero_repeat
 from dramatist.rl.harvest import prepare, validate_messages
-from scripts.collect_zero_e3 import DECODE, OUTPUT, SEED, STUDY
-from scripts.plan_zero_rl import RUNS, keys, sha
-from scripts.zero_e3_visitors import FACTS, SPLITS, TOPICS, denylist, sig
+from experiments.zero import config
+from experiments.zero.collect_zero_e3 import DECODE, OUTPUT, SEED, STUDY
+from experiments.zero.plan_zero_rl import RUNS, keys
+from experiments.zero.zero_e3_visitors import FACTS, SPLITS, TOPICS, denylist, sig
 
-PINS = ROOT / "configs/rl/zero-e3-data.json"
+PINS = ROOT / "experiments/zero/rl/zero-e3-data.json"
 BUDGET = STUDY["settings"]["max_prompt_tokens"]
 
 
@@ -94,7 +95,7 @@ def pool(folder, size, source):
             if case in seen:
                 raise ValueError(f"Two eligible branches for {case}")
             seen.add(case)
-            pair[1].update(draw=str(path.relative_to(ROOT)), sha256=sha(path))
+            pair[1].update(draw=str(path.relative_to(ROOT)), sha256=digest(path))
             rows[row["split"], row["kind"]].append(pair)
     return rows
 
@@ -149,7 +150,7 @@ def build(size):
         if path.exists() and read_json(path) != data:
             raise ValueError(f"Refusing to replace changed split {path}")
         save(path, data)
-        pins[split] = sha(path)
+        pins[split] = digest(path)
     with (folder / "selection.csv").open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(audits[0]))
         writer.writeheader()
@@ -235,7 +236,7 @@ def validate():
             if topics != dict(zip(TOPICS, FACTS[size], strict=True)):
                 raise ValueError(f"Factual balance changed for {size}")
             results[split] = {
-                "sha256": sha(folder / f"{split}.json"),
+                "sha256": digest(folder / f"{split}.json"),
                 "counts": data["counts"],
                 "fact_topics": topics,
                 "turns": Counter(r["turn"] for r in data["prompts"]),
@@ -249,7 +250,7 @@ def validate():
         reports[size] = {
             "splits": results,
             "model_sha256": model["model_sha256"],
-            "selection_sha256": sha(folder / "selection.csv"),
+            "selection_sha256": digest(folder / "selection.csv"),
             "benchmark_sources": sources,
         }
     if user_lines["train"] & user_lines["development"] or len(cases) != 1200:
@@ -295,7 +296,7 @@ def main():
         archive.writestr(
             "runs/zero-e3/variant-b.json", json.dumps(study, indent=2, ensure_ascii=False)
         )
-        for file in (PINS, ROOT / "docs/zero-rl-selection.json"):
+        for file in (PINS, ROOT / "experiments/zero/rl/zero-rl-selection.json"):
             archive.write(file, file.relative_to(ROOT))
 
 

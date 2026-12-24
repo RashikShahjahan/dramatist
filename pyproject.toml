@@ -7,25 +7,33 @@ name = "dramatist"
 version = "0.1.0"
 description = "Character simulation, synthetic dialogue, fine-tuning and evaluation"
 requires-python = ">=3.12"
-dynamic = ["dependencies"]
+dependencies = [
+    "huggingface-hub==2.7.0",
+    "tokenizers==0.23.3",
+    "httpx2==2.18.1",
+    "numpy==2.5.5",
+    "onnxruntime==1.32.0",
+    "regex==2026.12.10",
+]
 
 [project.optional-dependencies]
+mlx = ["mlx==0.32.5", "mlx-lm==0.32.2", "transformers==5.27.1"]
+train = ["dramatist[mlx]", "wandb==0.31.3"]
+interpret = ["dramatist[mlx]", "transformer-lens==4.4.0"]
+modal = ["modal==1.7.1"]
 inkling = ["tinker==0.43.0", "tml-renderers==0.5.2"]
 
 [project.scripts]
 dramatist = "dramatist.cli:main"
 
-[tool.setuptools.dynamic]
-dependencies = {file = ["requirements.txt"]}
-
 [tool.setuptools.packages.find]
-include = ["dramatist*", "characters", "partners", "configs", "docs"]
+include = ["dramatist*", "characters", "partners", "configs", "experiments.zero"]
 
 [tool.setuptools.package-data]
 "characters" = ["**/*.md", "**/*.json"]
 "partners" = ["**/*.md", "**/*.json"]
 "configs" = ["**/*.md", "**/*.json"]
-"docs" = ["zero-rl-selection.json"]
+"experiments.zero" = ["rl/*.json", "rl/*.md"]
 "dramatist.chat" = ["*.html", "*.css", "*.js", "dist/*.html", "dist/assets/*"]
 
 [tool.ruff]

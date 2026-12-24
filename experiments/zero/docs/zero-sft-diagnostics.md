@@ -1,6 +1,6 @@
 # Where the new Zero SFT models struggle
 
-The [selected checkpoints](zero-rl-selection.json) are the three rank-64 LoRA exports at epoch 3, step 522. Each answered the same 250 openings. Inkling generated adaptive follow-ups and judged 16 replies per chat. A second pass had to agree on the break category. The figures describe this benchmark mix. Use separate histories for RL and independent cases for a final comparison.
+The [selected checkpoints](../rl/zero-rl-selection.json) are the three rank-64 LoRA exports at epoch 3, step 522. Each answered the same 250 openings. Inkling generated adaptive follow-ups and judged 16 replies per chat. A second pass had to agree on the break category. The figures describe this benchmark mix. Use separate histories for RL and independent cases for a final comparison.
 
 See [the resulting rubrics, datasets and evaluation plans](zero-e3.md).
 
@@ -43,7 +43,7 @@ Replies and questions count occurrences after the first in the same chat, ignori
 
 ## Factual probes
 
-These are separate single-turn tests with three seeds each. The table reports the archived keyword matches. Spot checks against the [world graph](../characters/zero-rebuild/graph.json) show why the scorer needs to check meaning and ownership.
+These are separate single-turn tests with three seeds each. The table reports the archived keyword matches. Spot checks against the [world graph](../../../characters/zero-rebuild/graph.json) show why the scorer needs to check meaning and ownership.
 
 | Size | All / 36 | Turtle name | Poet | People count | Entry date | Scar | Drawing | Choice name |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -54,4 +54,4 @@ These are separate single-turn tests with three seeds each. The table reports th
 - The people photograph contains **four people**. The sunset photograph has **34 yellow flowers**. All three 450M replies and one 810M reply gave 34 for the people count. The matcher gave credit for the word “four” inside “thirty-four.”
 - All nine entry dates were correct. Seven written-out answers missed the keyword pattern. The 450M scar answers, by contrast, put the scar on the belly or in an eye, or denied its existence. Zero has a scar on one hand.
 
-Run `.venv/bin/python -m scripts.diagnose_zero_sft` from the repository root with the local archives present. It checks the model and data digests recorded in the evaluation against the manifest, verifies matching cases, openings and probes, and reconciles counts with each `comparison.json`. Qualitative checks refer to the adjacent `lora3/reply-v2/conversation-NNNN.json` and `lora3/factual-check.csv` records. The script emits aggregates only.
+Run `.venv/bin/python -m experiments.zero.diagnose_zero_sft` from the repository root with the local archives present. It checks the model and data digests recorded in the evaluation against the manifest, verifies matching cases, openings and probes, and reconciles counts with each `comparison.json`. Qualitative checks refer to the adjacent `lora3/reply-v2/conversation-NNNN.json` and `lora3/factual-check.csv` records. The script emits aggregates only.

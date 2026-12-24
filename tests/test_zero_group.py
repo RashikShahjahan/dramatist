@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from dramatist.common.profiles import read_json
 from dramatist.rl import inkling, rewards, zero_group, zero_repeat
-from scripts import calibrate_zero_e3 as calibration
+from experiments.zero import calibrate_zero_e3 as calibration
 
 
 class TestGroup(unittest.IsolatedAsyncioTestCase):

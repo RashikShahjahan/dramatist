@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from scripts import export_zero_e3 as export
+from experiments.zero import export_zero_e3 as export
 
 
 class TestZeroE3Export(unittest.TestCase):

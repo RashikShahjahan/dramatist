@@ -10,3 +10,5 @@ dist/
 wandb/
 
 web/node_modules/
+
+.DS_Store

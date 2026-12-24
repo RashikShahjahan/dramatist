@@ -5,9 +5,9 @@ from pathlib import Path
 
 import numpy as np
 
-from dramatist.common.records import save
+from dramatist.common.records import digest, save
 
-from .run import base_path, checkpoint, digest
+from .run import base_path, checkpoint
 
 
 def norm(x):

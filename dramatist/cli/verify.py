@@ -1,6 +1,5 @@
 """Check the MLX port against the pinned AllenAI PyTorch model on CPU."""
 
-import argparse
 from pathlib import Path
 
 import mlx.core as mx
@@ -13,6 +12,7 @@ from tokenizers import Tokenizer
 from transformers import AutoModelForCausalLM
 
 from dramatist import training as sft
+from dramatist.cli import verify_args
 from dramatist.models.olmicro import model as olmicro
 from dramatist.training.reference import reference_hashes, verify_reference
 
@@ -172,9 +172,7 @@ def verify_sft(model, ref, tok):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--long", action="store_true", help="Also test 4,096 input tokens")
-    args = parser.parse_args()
+    args = verify_args()
     torch.set_num_threads(4)
     model, ref, tok = load_models()
     prompt = tok.encode("The capital of France is").ids

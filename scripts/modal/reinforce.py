@@ -8,8 +8,11 @@ import shutil
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace
+
+from dramatist.common.records import digest
 
 ROOT = Path("runs/zero-e3")
 SIZES = ("275m", "450m", "810m")
@@ -39,8 +42,7 @@ def preflight(sizes=SIZES):
             or plan["model_sha256"]
             != {k: pins[k] for k in ("config.json", "tokenizer.json", "model.safetensors")}
             or plan["character_sha256"] != hashes(project / "characters" / study["character"])
-            or plan["prompts_sha256"]
-            != hashlib.sha256((ROOT / size / "train.json").read_bytes()).hexdigest()
+            or plan["prompts_sha256"] != digest(ROOT / size / "train.json")
             or len(data["prompts"]) != 200
         ):
             raise ValueError(f"{size} plan does not match the frozen study")
@@ -59,10 +61,10 @@ def check_resume(vault, step):
 
 
 async def worker(size, expected, resume_step="0"):
-    from dramatist.cli.reinforce import digest, setup
     from dramatist.common.profiles import read_json
     from dramatist.common.records import save
     from dramatist.rl import inkling, modal_scan, trainer, zero_group, zero_repeat
+    from dramatist.rl.planning import setup
 
     selection = zero_repeat.e3_selection()
     source = selection["models"][size]
@@ -185,10 +187,12 @@ def launch(expected, resume_step=0):
     secret = modal.Secret.from_name("dramatist-tinker", required_keys=["TINKER_API_KEY"])
     app = modal.App("dramatist-zero-e3-b" + suffix)
     volume = modal.Volume.from_name("dramatist-sft")
+    project = tomllib.loads(Path("pyproject.toml").read_text())["project"]
+    extras = project["optional-dependencies"]
     deps = [
-        x if not x.startswith("mlx==") else x.replace("mlx==", "mlx[cuda12]==")
-        for x in Path("requirements.txt").read_text().splitlines()
-        if not x.startswith(("transformer-lens", "onnxruntime"))
+        x.replace("mlx==", "mlx[cuda12]==")
+        for x in project["dependencies"] + extras["mlx"] + extras["train"]
+        if not x.startswith(("dramatist[", "onnxruntime"))
     ]
     image = (
         modal.Image.debian_slim(python_version="3.12")
@@ -211,15 +215,15 @@ def launch(expected, resume_step=0):
         .env({"CUDA_HOME": "/opt/cuda"})
         # tml-renderers imports torch even for text-only scoring.
         .pip_install("torch", index_url="https://download.pytorch.org/whl/cpu")
-        .pip_install("tinker==0.43.0", "tml-renderers==0.5.2", "tiktoken==0.14.0")
+        .pip_install(*extras["inkling"], "tiktoken==0.14.0")
         .run_commands(
             "python -c 'from tml_renderers import renderers; renderers.Inkling2(effort=0.0)'"
         )
         .add_local_dir("dramatist", "/code/dramatist", ignore=lambda p: p.suffix != ".py")
-        .add_local_file("docs/zero-rl-selection.json", "/code/docs/zero-rl-selection.json")
-        .add_local_file("reinforce_modal.py", "/code/reinforce_modal.py")
+        .add_local_file("experiments/zero/__init__.py", "/code/experiments/zero/__init__.py")
+        .add_local_file("scripts/modal/reinforce.py", "/code/scripts/modal/reinforce.py")
     )
-    for folder in ("configs", "characters/zero-rebuild"):
+    for folder in ("configs", "characters/zero-rebuild", "experiments/zero/rl"):
         image = image.add_local_dir(
             folder, "/code/" + folder, ignore=lambda p: p.suffix not in {".json", ".md"}
         )
@@ -261,7 +265,7 @@ def launch(expected, resume_step=0):
                     [
                         sys.executable,
                         "-u",
-                        "/code/reinforce_modal.py",
+                        "/code/scripts/modal/reinforce.py",
                         "--worker",
                         size,
                         pin,

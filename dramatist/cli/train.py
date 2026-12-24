@@ -22,7 +22,7 @@ def parse_args(argv=None, *, modal=False):
     profile_args(parser, partner=False)
     models = parser.add_mutually_exclusive_group()
     models.add_argument(
-        "--size", type=str.lower, choices=tuple(MODELS), help="Olmicro base size (default 275m)"
+        "--size", type=str.lower, choices=tuple(MODELS), default="275m", help="Olmicro base size"
     )
     if modal:
         parser.set_defaults(model=None)
@@ -57,8 +57,12 @@ def parse_args(argv=None, *, modal=False):
         "--data", type=Path, help="Local messages JSONL instead of profile dataset on HF"
     )
     parser.add_argument("--output", type=Path, default=Path("runs/sft"), help="New run directory")
+    rate_help = f"Peak AdamW rate (default {defaults['learning_rate']:g}"
+    if modal:
+        for size, rate in defaults["lora_learning_rates"].items():
+            rate_help += f", {rate:g} for {size} LoRA"
     parser.add_argument(
-        "--learning-rate", type=float, help="Peak AdamW rate"
+        "--learning-rate", type=float, default=argparse.SUPPRESS, help=rate_help + ")"
     )
     parser.add_argument("--epochs", type=int, default=defaults["epochs"], help="Training epochs")
     parser.add_argument(
@@ -67,7 +71,12 @@ def parse_args(argv=None, *, modal=False):
     parser.add_argument(
         "--max-length", type=int, default=defaults["max_length"], help="Tokens per sequence"
     )
-    parser.add_argument("--pack", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument(
+        "--pack",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Pack short windows together",
+    )
     parser.add_argument("--val-size", type=int, default=0, help="Hold out this many conversations")
     parser.add_argument("--seed", type=int, default=defaults["seed"], help="Random seed")
     parser.add_argument("--limit", type=int, help="Read only the first N conversations")
@@ -75,9 +84,9 @@ def parse_args(argv=None, *, modal=False):
         "--max-steps", type=int, help="Cap optimizer updates and shorten the schedule"
     )
     args = parser.parse_args(argv)
-    if args.size is None and args.model is None:
-        args.size = "275m"
-    if args.learning_rate is None:
+    if args.model is not None:
+        args.size = None
+    if not hasattr(args, "learning_rate"):
         rates = defaults["lora_learning_rates"] if modal and args.lora else {}
         args.learning_rate = rates.get(args.size, defaults["learning_rate"])
     if not math.isfinite(args.learning_rate) or args.learning_rate <= 0:
@@ -122,9 +131,10 @@ def prepare_data(args, path, source):
 
 
 def main():
+    args, path = parse_args()
+
     from dramatist.training.trainer import train
 
-    args, path = parse_args()
     base, revision = model_reference(args.size) if args.size else (None, None)
     source = args.model or Path(
         snapshot_download(

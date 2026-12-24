@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 from dramatist.evaluation import metrics, reply
-from scripts import evaluate_zero_e3 as evaluate
+from experiments.zero import evaluate_zero_e3 as evaluate
 
 
 def rating(category="none"):

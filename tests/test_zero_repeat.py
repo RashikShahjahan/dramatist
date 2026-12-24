@@ -7,12 +7,11 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 from dramatist.chat.zero import EXPORTS
-from dramatist.cli.reinforce import repeat_plan
 from dramatist.common.records import save
 from dramatist.rl import inkling, rewards, zero_repeat
 from dramatist.rl.rewards import AXES
-from dramatist.rl.zero_repeat import aggregate, rubrics
-from scripts.plan_zero_rl import CONFIG, read_json
+from dramatist.rl.zero_repeat import aggregate, repeat_plan, rubrics
+from experiments.zero.plan_zero_rl import CONFIG, read_json
 
 
 class TestZeroRepeat(unittest.TestCase):

@@ -115,7 +115,8 @@ class TestHarness(unittest.IsolatedAsyncioTestCase):
             turns = response_format["json_schema"]["schema"]["properties"]["turns"]
             self.assertEqual((turns["minItems"], turns["maxItems"]), (2, 2))
             return httpx.Response(
-                200, json={"choices": [{"message": {"content": json.dumps({"turns": annotations})}}]}
+                200,
+                json={"choices": [{"message": {"content": json.dumps({"turns": annotations})}}]},
             )
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:

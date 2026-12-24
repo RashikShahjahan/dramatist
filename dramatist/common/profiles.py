@@ -1,8 +1,9 @@
 """Resolve bundled profiles by name or external profiles by directory."""
 
-import hashlib
 import json
 from pathlib import Path
+
+from .records import digest
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -42,7 +43,7 @@ def profile_args(parser, *, partner=True):
 
 def hashes(folder):
     return {
-        path.relative_to(folder).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        path.relative_to(folder).as_posix(): digest(path)
         for path in sorted(folder.rglob("*"))
         if path.suffix in {".json", ".md"} and path.name != "README.md"
     }

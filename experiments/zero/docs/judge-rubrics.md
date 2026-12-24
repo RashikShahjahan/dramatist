@@ -1,6 +1,6 @@
 # Zero judge calibration
 
-New Zero and Zero Rebuild RL runs default to the [four-call reward](reinforcement.md#four-independent-ratings).
+New Zero and Zero Rebuild RL runs default to the [four-call reward](../../../docs/reinforcement.md#four-independent-ratings).
 It uses Qwen4-35B-A3B to score voice, world consistency, personality and
 engagement independently. Each call returns one integer from 0 to 10.
 The trainer uses their unrounded mean. This project experiment was inspired
@@ -9,7 +9,7 @@ the exact rubric locally.
 
 ## Frozen judge
 
-The [calibration lock](../configs/rl/axes/lock.json) pins the benchmarked
+The [calibration lock](../../../configs/rl/axes/lock.json) pins the benchmarked
 Zero Rebuild prompts for Voice 2, World 2, original personality and
 Engagement 2. It records the source commit, model, decoding settings,
 aggregation and hashes of the four rendered prompts. The original Zero
@@ -63,14 +63,14 @@ stance from stock hostility and gives credit for quiet self-assurance.
 
 The table links each set of criteria. To reconstruct a trial prompt use
 the relevant file's stripped contents as `criteria` in the
-[shared template](../configs/rl/axes/template.md). The [renderer](../dramatist/rl/rewards.py)
+[shared template](../../../configs/rl/axes/template.md). The [renderer](../../../dramatist/rl/rewards.py)
 inserts the axis name and the character profile.
 
-| Voice | [Original personality](../configs/rl/axes/personality.md) | [Personality 1](axis-trials/personality_1.md) | [Personality 2](axis-trials/personality_2.md) |
+| Voice | [Original personality](../../../configs/rl/axes/personality.md) | [Personality 1](axis-trials/personality_1.md) | [Personality 2](axis-trials/personality_2.md) |
 |---|---:|---:|---:|
 | [Original](axis-trials/voice_0.md) | .5670 | .5599 | .5676 |
 | [Voice 1](axis-trials/voice_1.md) | .5825 | .5763 | .5822 |
-| [Voice 2](../configs/rl/axes/voice.md) | **.5848** | .5771 | .5828 |
+| [Voice 2](../../../configs/rl/axes/voice.md) | **.5848** | .5771 | .5828 |
 
 The highest tuning correlation came from Voice 2 with the original personality
 criteria. This is the configuration used by `--reward-version mc-split`.

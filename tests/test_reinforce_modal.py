@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from reinforce_modal import check_resume
+from scripts.modal.reinforce import check_resume
 
 
 class TestRecovery(unittest.TestCase):

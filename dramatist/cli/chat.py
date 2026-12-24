@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from dramatist.chat.comparison import Checkpoint, compare
-from dramatist.common.profiles import config
+from experiments.zero import config
 
 STATIC = Path(__file__).resolve().parents[1] / "chat"
 FILES = {
@@ -94,7 +94,7 @@ class Handler(BaseHTTPRequestHandler):
 def base_checkpoint():
     from huggingface_hub import snapshot_download
 
-    from dramatist.training.trainer import BASE, REVISION
+    from dramatist.training.reference import BASE, REVISION
 
     return Path(
         snapshot_download(

@@ -2,7 +2,6 @@
 
 import argparse
 import asyncio
-import hashlib
 import json
 import random
 from collections import Counter
@@ -12,7 +11,7 @@ import httpx2 as httpx
 
 from dramatist.common.endpoints import ROUTER, Endpoint
 from dramatist.common.profiles import read_json, resolve
-from dramatist.common.records import record_path, save
+from dramatist.common.records import digest, record_path, save
 from dramatist.evaluation.metrics import summarize
 from dramatist.evaluation.reply import (
     CHECK_SCHEMA,
@@ -26,10 +25,6 @@ from dramatist.evaluation.reply import (
     verification_prompt,
     verify_reply,
 )
-
-
-def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def prepare(source, output, model):

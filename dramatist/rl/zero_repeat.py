@@ -7,8 +7,9 @@ import re
 from collections import Counter
 
 from dramatist.chat.zero import EXPORTS, Export
-from dramatist.common.profiles import ROOT, config, read_json
+from dramatist.common.profiles import ROOT, read_json
 from dramatist.rl import inkling, rewards, zero_group
+from experiments.zero import config
 
 VERSION = "zero-repeat-v1"
 E3_VERSION = "zero-e3-v1"
@@ -21,7 +22,7 @@ def study_for(version):
 
 
 def e3_selection():
-    selection = read_json(ROOT / "docs/zero-rl-selection.json")
+    selection = config("rl/zero-rl-selection")
     if (
         selection["epoch"] != 3
         or selection["step"] != 522
@@ -56,6 +57,47 @@ def check_e3_split(size, split, path):
     ):
         raise ValueError(f"Mismatched {size} epoch-three {split} data")
     return data
+
+
+def repeat_plan(args, data, prompts, checkpoint_hashes, version=VERSION):
+    study = study_for(version)
+    if version == zero_group.VERSION and args.rollouts != zero_group.SIZE:
+        raise ValueError("Variant B requires four rollouts per prompt")
+    if (
+        study["version"] != version
+        or study["judge"] != inkling.MODEL
+        or args.judge not in (None, inkling.MODEL)
+        or getattr(args, "judge_url", None) not in (None, inkling.URL)
+    ):
+        raise ValueError("Zero repeat requires the free native Tinker judge")
+    args.judge, args.judge_url = inkling.MODEL, inkling.URL
+    if data["character"] != study["character"] or data.get("split") != "train":
+        raise ValueError("Only the Zero repeat training split is eligible")
+    for size, spec in study["models"].items():
+        model = checkpoint(study, size)
+        if model.sha256 == checkpoint_hashes["model.safetensors"]:
+            break
+    else:
+        raise ValueError("Expected pinned Zero SFT weights")
+    if data.get("model_sha256") != model.sha256 or any(
+        model.hashes()[k] != v for k, v in checkpoint_hashes.items()
+    ):
+        raise ValueError("Mismatched SFT checkpoint, tokenizer or prompt source")
+    if version in E3_REWARDS and check_e3_split(size, "train", args.prompts) != data:
+        raise ValueError("Training prompts changed during preparation")
+    if (
+        len(prompts) != len(data["prompts"])
+        or len({p["case"] for p in prompts}) != len(prompts)
+        or Counter(p["kind"] for p in prompts) != spec["per_split"]
+        or any(
+            p["messages"] != raw["messages"]
+            for p, raw in zip(prompts, data["prompts"], strict=True)
+        )
+    ):
+        raise ValueError(
+            "Expected all distinct, untrimmed Zero repeat training histories with the planned quotas"
+        )
+    return make_plan(study, size)
 
 
 def make_plan(config, size):

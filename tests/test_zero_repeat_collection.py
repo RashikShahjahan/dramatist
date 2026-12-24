@@ -10,11 +10,12 @@ from unittest.mock import AsyncMock, patch
 import mlx.core as mx
 from mlx.utils import tree_flatten
 
-from dramatist.common.profiles import config, read_json
+from dramatist.common.profiles import read_json
 from dramatist.common.records import save
 from dramatist.rl import inkling, trainer, zero_repeat
 from dramatist.rl.lora import attach_lora, merge_lora
-from scripts.evaluate_zero_e3 import restore_step
+from experiments.zero import config
+from experiments.zero.evaluate_zero_e3 import restore_step
 from tests import test_fast_paths
 
 

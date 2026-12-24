@@ -15,9 +15,10 @@ continues to use its fixed system prompt.
 
 ## Generate new training conversations
 
-Preview a single conversation plan, including the partner's motivation and
-both teacher models. This uses the pinned PersonaHub file and makes no
-teacher calls.
+If you already created `runs/pilot` in the [quickstart](../README.md), skip
+to inspecting the plan. Otherwise, preview the partner's motivation and both
+teacher models for one conversation. This uses the pinned PersonaHub file
+and makes no teacher calls.
 
 ```sh
 dramatist generate --plan-only --output runs/pilot

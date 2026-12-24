@@ -7,7 +7,7 @@ change to the original model evokes the character.
 
 ## Start before training
 
-With the project environment active, run these commands once from the checkout.
+On Apple Silicon, install `uv pip install -e '.[interpret]'` and run these commands from the checkout.
 
 ```sh
 dramatist interpret prepare

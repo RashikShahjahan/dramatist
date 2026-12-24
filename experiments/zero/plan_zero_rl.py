@@ -6,12 +6,13 @@ import json
 import random
 import re
 from collections import Counter, defaultdict
+from pathlib import Path
 
 from tokenizers import Tokenizer
 
 from dramatist.chat.zero import EXPORTS, verify
 from dramatist.common.profiles import ROOT, hashes, read_json
-from dramatist.common.records import save
+from dramatist.common.records import digest, save
 from dramatist.evaluation.scenarios import Benchmark
 from dramatist.rl.harvest import prepare
 from dramatist.rl.zero_repeat import pattern, rubrics, words
@@ -21,7 +22,7 @@ RAW = RUNS / "zero-repaired-dev-adaptive16"
 POOL = RUNS / "zero-repaired-custom400-prompts.json"
 REVIEW = RUNS / "zero-repaired-dev-custom400/review.csv"
 OUTPUT = RUNS / "zero-rl-repeat/275m"
-CONFIG = ROOT / "configs/rl/zero-repeat.json"
+CONFIG = ROOT / "experiments/zero/rl/zero-repeat.json"
 POOL_SHA = "55aa00c00c39079acf36770f5e409d9c6e3a5da845fc83c6ceea75ce604cbf5b"
 
 
@@ -74,10 +75,6 @@ REVIEW_EXCLUSIONS = {
     1476,
     1485,
 }
-
-
-def sha(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def signature(history):
@@ -156,7 +153,7 @@ def build(config):
             p, row = originals[i], labels[i]
             t = p["turn"]
             assert int(row["turn"]) == t and row["kind"] == p["kind"]
-            assert row["source_sha256"] == sha(path)
+            assert row["source_sha256"] == digest(path)
             assert p["messages"] == messages[: 2 * t - 1]
             candidates = [(t, p["kind"], row["label"])]
         else:
@@ -166,7 +163,7 @@ def build(config):
             limit = d.get("screen", {}).get("turn") or 17
             if checked.exists():
                 v = read_json(checked)
-                assert v["sha256"] == sha(path)
+                assert v["sha256"] == digest(path)
                 limit = min(limit, v["result"]["turn"] or 17)
             candidates = []
             for t in range(5, limit):
@@ -208,7 +205,7 @@ def build(config):
                 "label": label,
                 "scenario": c["scenario"],
                 "variant": c["variant"],
-                "source_sha256": sha(path),
+                "source_sha256": digest(path),
                 "prompt_tokens": d["generation"][t - 1]["prompt_tokens"],
             }
             rows[bucket, (t - 1) // 4].append((prompt, audit))
@@ -251,11 +248,11 @@ def build(config):
     assert len(used) == 400 and not seen & denied
     report = {
         "model_sha256": model.sha256,
-        "config_sha256": sha(CONFIG),
-        "pool_sha256": sha(POOL),
-        "review_sha256": sha(REVIEW),
-        "builder_sha256": sha(ROOT / "scripts/plan_zero_rl.py"),
-        "plan_sha256": sha(RAW / "plan.json"),
+        "config_sha256": digest(CONFIG),
+        "pool_sha256": digest(POOL),
+        "review_sha256": digest(REVIEW),
+        "builder_sha256": digest(Path(__file__)),
+        "plan_sha256": digest(RAW / "plan.json"),
         "seed": settings["seed"],
         "excluded_pool_cases": sorted(excluded),
         "manually_excluded_loop_cases": sorted(LOOP_EXCLUSIONS | REVIEW_EXCLUSIONS),
@@ -305,14 +302,14 @@ def build(config):
     OUTPUT.mkdir(exist_ok=True, parents=True)
     for split, data in outputs.items():
         save(OUTPUT / f"{split}.json", data)
-        report["splits"][split]["sha256"] = sha(OUTPUT / f"{split}.json")
+        report["splits"][split]["sha256"] = digest(OUTPUT / f"{split}.json")
     with (OUTPUT / "selection.csv").open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(audits[0]))
         writer.writeheader()
         writer.writerows(audits)
-    report["selection_sha256"] = sha(OUTPUT / "selection.csv")
+    report["selection_sha256"] = digest(OUTPUT / "selection.csv")
     save(OUTPUT / "rubrics.json", rubrics(config, "275m"))
-    report["rubrics_sha256"] = sha(OUTPUT / "rubrics.json")
+    report["rubrics_sha256"] = digest(OUTPUT / "rubrics.json")
     save(OUTPUT / "validation.json", report)
     print(json.dumps(report["splits"], indent=2))
     print(

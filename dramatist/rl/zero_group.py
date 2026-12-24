@@ -5,8 +5,9 @@ import json
 import random
 import re
 
-from dramatist.common.profiles import ROOT, config
+from dramatist.common.profiles import ROOT
 from dramatist.rl import rewards
+from experiments.zero import config
 
 VERSION = "zero-e3-b"
 SIZE = 4
@@ -30,7 +31,7 @@ def study():
 
 
 def comparison_spec(study):
-    rubric = (ROOT / "configs/rl/zero-e3-b.md").read_text()
+    rubric = (ROOT / "experiments/zero/rl/zero-e3-b.md").read_text()
     return {
         "rubric": rubric.format(**rewards.reference(ROOT / "characters" / study["character"])),
         "weight": study["diversity_weight"],

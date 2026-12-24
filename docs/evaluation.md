@@ -1,7 +1,8 @@
-# Evaluate before training
+# Evaluate a checkpoint
 
 `dramatist evaluate` adapts the [Moving Castles control and harness](https://movingcastles.world/posts/zero#6-1-multi-turn-harness)
-to Olmicro. The target runs locally. The default is a pinned
+to Olmicro. Install `uv pip install -e '.[mlx]'` on Apple Silicon to run the
+target locally. The default is a pinned
 [community 275M Instruct checkpoint](https://huggingface.co/rishikksh20/olmicro-275M-sft-instruct/tree/c0fb500f6d4f2cc7d79be00eabed70b8527ba431)
 trained from the same AllenAI base revision used here. Each conversation
 starts with [the full Zero prompt](../characters/zero/control.md)
@@ -22,7 +23,7 @@ The second command runs the full plan created above. Omit `--resume` for
 a fresh directory.
 
 ```sh
-dramatist evaluate --conversations 4 --turns 2 --output runs/eval/check
+dramatist evaluate --conversations 4 --turns 2 --output runs/eval/control-pilot
 dramatist evaluate --resume
 ```
 

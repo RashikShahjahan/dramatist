@@ -1,11 +1,11 @@
 # Reinforce a character checkpoint
 
-For the three selected Zero SFT checkpoints, see [epoch 3 rewards and evaluation](zero-e3.md).
-For the earlier calibrated 275M Tinker reward, see the [Zero RL repeat study](zero-rl-repeat.md#live-275m-calibration).
+For the three selected Zero SFT checkpoints, see [epoch 3 rewards and evaluation](../experiments/zero/docs/zero-e3.md).
+For the earlier calibrated 275M Tinker reward, see the [Zero RL repeat study](../experiments/zero/docs/zero-rl-repeat.md#live-275m-calibration).
 The commands below use the existing OpenRouter workflow.
 
 Start with an [SFT checkpoint](training.md) such as `runs/sft/epoch-3`.
-The training loop runs locally on MLX. OpenRouter receives the character reference,
+The training loop runs locally on MLX with `uv pip install -e '.[train]'`. OpenRouter receives the character reference,
 the visible conversation history and each candidate reply. Set `OPENROUTER_API_KEY`
 in the environment for paid calls. Harvesting and the RL preview are offline.
 
@@ -95,7 +95,7 @@ the character reference and one set of criteria for
 
 The trainer averages the four integers without rounding, divides by ten
 and applies the usual repetition penalty once. Each score, including a zero, carries
-one quarter of the weight. The [benchmark](judge-rubrics.md) uses separate
+one quarter of the weight. The [benchmark](../experiments/zero/docs/judge-rubrics.md) uses separate
 thresholds for reporting breaks. These thresholds never change the reward.
 
 Use `--plan-only` to inspect all four prompts before spending credits.

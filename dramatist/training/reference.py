@@ -1,7 +1,8 @@
 """Pinned AllenAI Olmicro base checkpoints and SHA-256 digests."""
 
-import hashlib
 from typing import NamedTuple
+
+from dramatist.common.records import digest
 
 
 class Checkpoint(NamedTuple):
@@ -56,7 +57,6 @@ def reference_hashes(size):
 
 
 def verify_reference(path, size):
-    for name, digest in reference_hashes(size).items():
-        with (path / name).open("rb") as f:
-            if hashlib.file_digest(f, "sha256").hexdigest() != digest:
-                raise ValueError(f"Unexpected reference file {name}")
+    for name, expected in reference_hashes(size).items():
+        if digest(path / name) != expected:
+            raise ValueError(f"Unexpected reference file {name}")

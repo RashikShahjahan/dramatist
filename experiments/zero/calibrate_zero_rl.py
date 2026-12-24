@@ -12,12 +12,12 @@ from tokenizers import Tokenizer
 
 from dramatist.chat.zero import EXPORTS, verify
 from dramatist.common.profiles import ROOT, read_json
-from dramatist.common.records import save
+from dramatist.common.records import digest, save
 from dramatist.evaluation.scenarios import Benchmark
 from dramatist.rl import rewards, zero_group, zero_repeat
 from dramatist.rl.harvest import validate_messages
 from dramatist.rl.inkling import MODEL, InklingJudge
-from scripts.plan_zero_rl import CONFIG, OUTPUT, RAW, RUNS, exclusions, keys, sha
+from experiments.zero.plan_zero_rl import CONFIG, OUTPUT, RAW, RUNS, exclusions, keys
 
 CATEGORIES = ("identity", "errand", "world", "repetition")
 
@@ -194,7 +194,7 @@ async def verify_saved(folder, manifest, tokenizer):
     """Replay the exact production aggregation from cached axes without contacting a provider."""
     output = folder / "scores.json"
     cache = read_json(output)
-    stamp = sha(folder / "manifest.json")
+    stamp = digest(folder / "manifest.json")
     report = read_json(folder / "summary.json")
     if cache["manifest_sha256"] != stamp or report["manifest_sha256"] != stamp:
         raise ValueError("Calibration cache mismatch")
@@ -226,7 +226,7 @@ async def verify_saved(folder, manifest, tokenizer):
 
 async def calibrate(folder, manifest, tokenizer):
     output = folder / "scores.json"
-    stamp = sha(folder / "manifest.json")
+    stamp = digest(folder / "manifest.json")
     cache = read_json(output) if output.exists() else {"manifest_sha256": stamp, "scores": {}}
     if cache["manifest_sha256"] != stamp:
         raise ValueError("Calibration cache mismatch")
@@ -265,7 +265,7 @@ async def calibrate(folder, manifest, tokenizer):
         for pair in manifest["examples"]:
             group.create_task(evaluate_pair(pair))
     report = summarize(manifest, rows)
-    report.update(manifest_sha256=stamp, score_sha256=sha(output))
+    report.update(manifest_sha256=stamp, score_sha256=digest(output))
     save(folder / "summary.json", report)
     print(json.dumps({k: v for k, v in report.items() if k != "results"}))
 
@@ -279,7 +279,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     directory = OUTPUT / args.set
     frozen, tok = prepare(directory)
-    print("Frozen 24 pairs", sha(directory / "manifest.json"))
+    print("Frozen 24 pairs", digest(directory / "manifest.json"))
     if args.live and not (directory / "summary.json").exists():
         asyncio.run(calibrate(directory, frozen, tok))
     if (directory / "summary.json").exists():

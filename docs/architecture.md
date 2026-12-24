@@ -1,23 +1,32 @@
 # Package layout
 
-The CLI in `dramatist/cli/` loads only the requested command. The verifier
-uses a separate uv environment so training does not need PyTorch.
+Start with the command's file in [dramatist/cli](../dramatist/cli). For example,
+[`train.py`](../dramatist/cli/train.py) reads the options,
+[`dataset.py`](../dramatist/training/dataset.py) packs conversations and
+[`trainer.py`](../dramatist/training/trainer.py) runs the MLX training loop.
 
 | Package under `dramatist/` | Responsibility |
 | --- | --- |
 | `simulation` | Graph walks, mood, embeddings and partner prompts |
 | `data` | Plan and generate conversations, export, filter and review them |
 | `models/olmicro` | MLX model, DeltaNet and batched inference |
-| `training` | Pack conversations, fine-tune all parameters and export checkpoints |
+| `training` | Pack conversations, train on MLX or CUDA and export checkpoints |
 | `rl` | Harvest development prompts, sample and score replies, update LoRA with GRPO |
 | `evaluation` | Sample scenarios, run conversations, judge and aggregate scores |
 | `interpretability` | Measure residuals, compare directions and steer the base model |
+| `chat` | Load checkpoints and stream local or remote replies |
 | `common` | Resolve profiles, save records and call chat endpoints |
 
 Character and partner files live under `characters/` and `partners/`.
 `configs/defaults.json` selects the default profiles. Experiment settings
 live under `configs/generation/`, `configs/evaluation/`, `configs/training/` and `configs/rl/`.
 The two fixed question sets live in `configs/interpretability/questions.json`.
+
+Run [Modal launchers](../scripts/modal) from the checkout. For example,
+`python -m scripts.modal.train --help` lists GPU training options. [Zero studies](../experiments/zero)
+keep their scripts, frozen inputs (`rl/`) and reports (`docs/`) together.
+They depend on archived runs. The [introductory example](../README.md) works
+with newly generated data.
 
 New generation and evaluation plans include both profile identifiers and
 SHA-256 hashes of their Markdown and JSON inputs. Resume checks the saved

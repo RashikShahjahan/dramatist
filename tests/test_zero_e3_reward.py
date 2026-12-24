@@ -6,10 +6,10 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from dramatist.cli import reinforce
-from dramatist.common.profiles import config
-from dramatist.common.records import save
+from dramatist.common.records import digest, save
 from dramatist.rl import inkling, rewards, zero_repeat
+from dramatist.rl.planning import setup
+from experiments.zero import config
 
 
 class TestEpochThree(unittest.IsolatedAsyncioTestCase):
@@ -37,7 +37,7 @@ class TestEpochThree(unittest.IsolatedAsyncioTestCase):
         save(self.path, data)
         development = self.folder / "development.json"
         save(development, dict(data, split="development"))
-        pins = {"train": reinforce.digest(self.path), "development": reinforce.digest(development)}
+        pins = {"train": digest(self.path), "development": digest(development)}
         self.enterContext(
             patch.object(
                 zero_repeat,
@@ -58,7 +58,7 @@ class TestEpochThree(unittest.IsolatedAsyncioTestCase):
                 other = zero_repeat.check_e3_split(size, "development", dev)
 
                 def plan(batch=data, checkpoint=hashes):
-                    return reinforce.repeat_plan(
+                    return zero_repeat.repeat_plan(
                         self.args, batch, batch["prompts"], checkpoint, self.version
                     )
 
@@ -81,20 +81,20 @@ class TestEpochThree(unittest.IsolatedAsyncioTestCase):
         for size in self.study["models"]:
             data, hashes = self.fixture(size)
             self.args.rollouts = 4
-            result = reinforce.repeat_plan(self.args, data, data["prompts"], hashes, "zero-e3-b")
+            result = zero_repeat.repeat_plan(self.args, data, data["prompts"], hashes, "zero-e3-b")
             self.assertEqual(result["comparison"]["rollouts"], 4)
             self.assertEqual(result["reward"]["weights"], self.study["models"][size]["weights"])
             self.assertNotIn("penalties", result["reward"])
             self.args.rollouts = 2
             with self.assertRaisesRegex(ValueError, "four rollouts"):
-                reinforce.repeat_plan(self.args, data, data["prompts"], hashes, "zero-e3-b")
+                zero_repeat.repeat_plan(self.args, data, data["prompts"], hashes, "zero-e3-b")
 
     def test_study_prompts_never_default_to_http(self):
         self.fixture("275m")
         for version in (None, "mc-split", zero_repeat.VERSION):
             self.args.reward_version = version
             with self.assertRaisesRegex(ValueError, self.version):
-                reinforce.setup(self.args)
+                setup(self.args)
 
     def test_identity_exemption_is_narrow(self):
         scores = dict.fromkeys(rewards.AXES, 8)

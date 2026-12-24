@@ -9,12 +9,13 @@ from pathlib import Path
 from tokenizers import Tokenizer
 
 from dramatist.chat.zero import TOKENIZER, verify
-from dramatist.common.profiles import ROOT, config, read_json
-from dramatist.common.records import save
+from dramatist.common.profiles import ROOT, read_json
+from dramatist.common.records import digest, save
 from dramatist.rl import rewards, zero_group, zero_repeat
 from dramatist.rl.harvest import validate_messages
-from scripts.calibrate_zero_rl import CATEGORIES, calibrate, verify_saved
-from scripts.plan_zero_rl import keys, sha
+from experiments.zero import config
+from experiments.zero.calibrate_zero_rl import CATEGORIES, calibrate, verify_saved
+from experiments.zero.plan_zero_rl import keys
 
 DATA = ROOT / "runs/zero-e3"
 SEED = 42
@@ -126,7 +127,8 @@ def main():
     folder = args.output or DATA / args.size / "variant-b/calibration"
     manifest, tokenizer = prepare(args.size, folder, variant_b=True)
     print(
-        "Frozen 24 synthetic four-reply groups with labelled pairs", sha(folder / "manifest.json")
+        "Frozen 24 synthetic four-reply groups with labelled pairs",
+        digest(folder / "manifest.json"),
     )
     summary = folder / "summary.json"
     if args.live and not summary.exists():

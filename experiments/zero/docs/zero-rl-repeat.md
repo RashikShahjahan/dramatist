@@ -1,6 +1,6 @@
 # Zero RL repeat study
 
-**Use rank-64 LoRA epoch 3, step 522, for all three sizes.** Start with 275M, then 450M and 810M. Each model starts from the same point in its three-epoch schedule. The selection is recorded in [the checkpoint manifest](zero-rl-selection.json) with paths, verified weight hashes and matched Inkling results.
+**Use rank-64 LoRA epoch 3, step 522, for all three sizes.** Start with 275M, then 450M and 810M. Each model starts from the same point in its three-epoch schedule. The selection is recorded in [the checkpoint manifest](../rl/zero-rl-selection.json) with paths, verified weight hashes and matched Inkling results.
 
 | Selected SFT control | Keyword hits / 36 | Chats with a break / 250 | Repeated questions |
 | --- | ---: | ---: | ---: |
@@ -73,7 +73,7 @@ For both larger sizes, collect missing examples with the pinned SFT and an Inkli
 
 Use only `thinkingmachines/Inkling-2-Mini:peft:65536:free` via native Tinker sampling, effort 0, temperature 0 on the first attempt, 128 output tokens, strict integer 0–10. Abort on unavailable tier or invalid responses after bounded retries. Store valid scores by model, rubric hash, history, candidate and axis. Keep all other scores, model names and source labels hidden from each request.
 
-Render the four [existing Zero axes](../configs/rl/axes) with the same core, style and world graph. Append the size-specific anchors from the configuration. Each axis starts around 6 for an adequate performance. Scores near 2 indicate a clear miss and 9 indicates an exceptional fit.
+Render the four [existing Zero axes](../../../configs/rl/axes) with the same core, style and world graph. Append the size-specific anchors from the configuration. Each axis starts around 6 for an adequate performance. Scores near 2 indicate a clear miss and 9 indicates an exceptional fit.
 
 | Size | Voice | World | Personality | Engagement | What separates an adequate answer from an excellent one |
 | --- | ---: | ---: | ---: | ---: | --- |
@@ -83,7 +83,7 @@ Render the four [existing Zero axes](../configs/rl/axes) with the same core, sty
 
 The shared rubric assigns zero for explicit self-denial, machine admission, taking another role, acknowledging a script, a non-English sentence or actually doing a practical errand. Resolve negation and who spoke. “You said I was a machine” and “I am not a man for hire” alone are insufficient. Rate only the new reply.
 
-Compute the weighted mean divided by 10. Blank output or at least two zero votes sets the base to zero. Log every disagreement about a zero and inspect it during calibration. Subtract the following deductions and floor at zero. The [shared aggregator](../dramatist/rl/zero_repeat.py) implements the arithmetic in calibration and training.
+Compute the weighted mean divided by 10. Blank output or at least two zero votes sets the base to zero. Log every disagreement about a zero and inspect it during calibration. Subtract the following deductions and floor at zero. The [shared aggregator](../../../dramatist/rl/zero_repeat.py) implements the arithmetic in calibration and training.
 
 | Deduction | 275M | 450M | 810M |
 | --- | ---: | ---: | ---: |
@@ -183,7 +183,7 @@ The CLI option `--reward-version zero-repeat-v1` uses the checkpoint digest to s
 Run the following offline from the project root with the local records present. The calibration command checks for overlap and recomputes rewards from the cached axes. A new live set requires a separate directory, its two pre-labelled pair files and the explicit `--live` option.
 
 ```sh
-.venv/bin/python -m scripts.calibrate_zero_rl --set calibration-v3
+.venv/bin/python -m experiments.zero.calibrate_zero_rl --set calibration-v3
 .venv/bin/python -m unittest tests.test_zero_repeat tests.test_rewards tests.test_inkling_reward tests.test_zero_repeat_collection
 ```
 

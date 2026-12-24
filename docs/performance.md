@@ -31,6 +31,7 @@ optimizer state. Load the weights for an MLX forward pass with
 `from dramatist.models.olmicro import model as olmicro` and
 `olmicro.load(Path("runs/sft/epoch-3"))`. Stock MLX-LM does not register Olmicro.
 
+On Apple Silicon, install `uv pip install -e '.[train,interpret]'`.
 Run `python -m unittest -v` for offline tests of multi-turn masking, window
 boundaries, scheduling, full SFT export, batched loss, chunked output projection,
 compiled AdamW and DeltaNet outputs and gradients across chunk boundaries.

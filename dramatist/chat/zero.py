@@ -1,10 +1,10 @@
 """Pinned Zero exports shared by the private Modal worker and playground."""
 
-import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
 from dramatist.chat.catalog import Variant
+from dramatist.common.records import digest
 from dramatist.training.reference import reference_hashes
 
 APP = "dramatist-zero-inference"
@@ -96,7 +96,6 @@ EXPORTS = {
 }
 
 
-def verify(path: Path, digest: str):
-    with path.open("rb") as file:
-        if hashlib.file_digest(file, "sha256").hexdigest() != digest:
-            raise ValueError(f"Unexpected file contents at {path}")
+def verify(path: Path, expected: str):
+    if digest(path) != expected:
+        raise ValueError(f"Unexpected file contents at {path}")

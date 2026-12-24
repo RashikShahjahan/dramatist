@@ -6,8 +6,8 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from dramatist.common.profiles import config
 from dramatist.rl import rewards, zero_repeat
+from experiments.zero import config
 
 
 def describe(chat):
@@ -141,7 +141,7 @@ def diagnose(size, model, step):
 
 
 def main():
-    selection = json.loads(Path("docs/zero-rl-selection.json").read_text())
+    selection = config("rl/zero-rl-selection")
     reports = {}
     reference = None
     for size, model in selection["models"].items():

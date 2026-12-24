@@ -1,5 +1,12 @@
 # Supervised fine-tuning
 
+On Apple Silicon, install `uv pip install -e '.[train]'`. For a remote GPU,
+skip to [Modal training](#modal-gpu-training).
+
+To train on the gated [Zero dataset](https://huggingface.co/datasets/movingcastles/zero-prod-6k),
+request access first. For local [filtered data](filtering.md), use
+`dramatist train --data runs/pilot/filtered/train.jsonl` and skip Hugging Face login.
+
 ```sh
 hf auth login
 wandb login
@@ -24,9 +31,7 @@ memory under `train/`. Validation shares the corresponding optimizer step.
 
 ## Data
 
-The Zero dataset is gated. Request access on its dataset page before using
-the default command. With an authorized local copy, skip login and pass
-`--data /path/to/train.jsonl`. Each line contains a complete conversation.
+Each line of the input JSONL contains a complete conversation.
 
 ```json
 {"messages":[{"role":"user","content":"How was your walk?"},{"role":"assistant","content":"I followed a crow all the way home."}]}
@@ -79,16 +84,16 @@ moments. Weight decay is zero.
 
 ## Modal GPU training
 
-Run [train_modal.py](../train_modal.py) from the repository root. The launcher
+Run the [Modal launcher](../scripts/modal/train.py) from the repository root. The launcher
 needs Python 3.12 and a few CPU packages. It works without MLX or local CUDA.
 
 ```sh
 uv venv --python 3.12 runs/modal-env
 source runs/modal-env/bin/activate
-uv pip install --python "$VIRTUAL_ENV/bin/python" modal==1.7.1 huggingface-hub tokenizers numpy
+uv pip install --python "$VIRTUAL_ENV/bin/python" -e '.[modal]'
 modal setup
 hf auth login
-python train_modal.py --plan-only --limit 8 --val-size 1
+python -m scripts.modal.train --plan-only --limit 8 --val-size 1
 ```
 
 Use `--data PATH` for local JSONL to skip the gated dataset and HF login.
@@ -100,8 +105,8 @@ to Modal, so only use data you can process there.
 then use a fresh output path for a full run.
 
 ```sh
-python train_modal.py --limit 8 --val-size 1 --batch-size 2 --max-steps 1 --output runs/check
-python train_modal.py --output runs/zero-modal
+python -m scripts.modal.train --limit 8 --val-size 1 --batch-size 2 --max-steps 1 --output runs/check
+python -m scripts.modal.train --output runs/zero-modal
 modal volume get dramatist-sft runs/zero-modal/epoch-3 runs/zero-modal/epoch-3
 ```
 
@@ -143,8 +148,8 @@ After the Modal setup above, preview the split locally, then launch a
 paid run with a fresh output directory.
 
 ```sh
-python train_modal.py --size 810m --lora --plan-only
-python train_modal.py --size 810m --lora --output runs/zero-810m-lora
+python -m scripts.modal.train --size 810m --lora --plan-only
+python -m scripts.modal.train --size 810m --lora --output runs/zero-810m-lora
 modal volume get dramatist-sft runs/zero-810m-lora/epoch-3 runs/zero-810m-lora/epoch-3
 ```
 
@@ -174,7 +179,7 @@ each complete epoch. A flat or rising sample loss does not trigger it.
 W&B records `validation/sample_loss` and `validation/loss`. These checks report loss without stopping training.
 
 ```sh
-python train_modal.py --size 450m --lora --epochs 1 --character zero-rebuild --data runs/sft-repair/screened.jsonl \
+python -m scripts.modal.train --size 450m --lora --epochs 1 --character zero-rebuild --data runs/sft-repair/screened.jsonl \
   --val-size 300 --check-every 20 --check-size 64 --output runs/zero-repaired-450m-lora-checks
 ```
 

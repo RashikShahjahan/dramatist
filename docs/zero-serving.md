@@ -53,7 +53,7 @@ deployment and the playground. Install the SDK alongside the project.
 ```sh
 uv pip install modal==1.7.1
 python -m dramatist.chat.zero_weights --upload
-modal deploy serve_modal.py
+modal deploy scripts/modal/serve.py
 dramatist playground --modal
 ```
 
@@ -78,7 +78,7 @@ Up to three models decode in alternating steps within one request.
 The worker limits combined prompt and reply length to 8,192 tokens per
 model and reply length to 1,024 tokens.
 
-[The worker](../serve_modal.py) uses one L4 at most, one CPU core, 8 GiB
+[The worker](../scripts/modal/serve.py) uses one L4 at most, one CPU core, 8 GiB
 of host memory, zero minimum containers, a 30-second scale-down window
 and a five-minute request timeout. Cold starts, weight loading and warm
 idle time contribute to the bill. These settings do not impose a dollar
