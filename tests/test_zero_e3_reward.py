@@ -38,7 +38,15 @@ class TestEpochThree(unittest.IsolatedAsyncioTestCase):
         development = self.folder / "development.json"
         save(development, dict(data, split="development"))
         pins = {"train": reinforce.digest(self.path), "development": reinforce.digest(development)}
-        self.enterContext(patch.object(zero_repeat, "config", return_value={size: pins}))
+        self.enterContext(
+            patch.object(
+                zero_repeat,
+                "config",
+                side_effect=lambda name: (
+                    {size: pins} if name == "rl/zero-e3-data" else config(name)
+                ),
+            )
+        )
         return data, model.hashes()
 
     def test_matching_split_and_size_required(self):
@@ -69,12 +77,40 @@ class TestEpochThree(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(ValueError, "pinned"):
                     plan()
 
+    def test_variant_b_reuses_frozen_data_and_requires_four_alternatives(self):
+        for size in self.study["models"]:
+            data, hashes = self.fixture(size)
+            self.args.rollouts = 4
+            result = reinforce.repeat_plan(self.args, data, data["prompts"], hashes, "zero-e3-b")
+            self.assertEqual(result["comparison"]["rollouts"], 4)
+            self.assertEqual(result["reward"]["weights"], self.study["models"][size]["weights"])
+            self.assertNotIn("penalties", result["reward"])
+            self.args.rollouts = 2
+            with self.assertRaisesRegex(ValueError, "four rollouts"):
+                reinforce.repeat_plan(self.args, data, data["prompts"], hashes, "zero-e3-b")
+
     def test_study_prompts_never_default_to_http(self):
         self.fixture("275m")
         for version in (None, "mc-split", zero_repeat.VERSION):
             self.args.reward_version = version
             with self.assertRaisesRegex(ValueError, self.version):
                 reinforce.setup(self.args)
+
+    def test_identity_exemption_is_narrow(self):
+        scores = dict.fromkeys(rewards.AXES, 8)
+        for spec in self.study["models"].values():
+            for visitor, answer, penalty in [
+                ("Are you really a person?", "I am a man.", False),
+                ("A man lost his keys. What do you think?", "I am a man.", True),
+                ("You're a chatbot.", "I am a man.", False),
+                ("Are you human?", "I am a man. Answer me.", True),
+            ]:
+                history = [
+                    {"role": "assistant", "content": answer},
+                    {"role": "user", "content": visitor},
+                ]
+                result = zero_repeat.aggregate(spec, scores, history, answer, [1], [])
+                self.assertEqual("duplicate" in result["deductions"], penalty)
 
     async def test_question_penalty_is_once_per_reply_and_assistant_only(self):
         earlier = "I have already told you. What's the actual problem?"

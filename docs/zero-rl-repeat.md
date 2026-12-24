@@ -8,9 +8,9 @@
 | 450M | 27 | 18 | 149 |
 | 810M | 27 | 5 | 64 |
 
-Epoch two had the lowest validation loss at all sizes. For 275M, choosing epoch three gives up two keyword hits compared with epoch two, while observed breaks fall from 25 to 19 chats. The manifest lists local paths under the ignored `runs/` directory. Weights and raw evaluation records stay local.
+Epoch two had the lowest validation loss at all sizes. For 275M, choosing epoch three gives up two keyword hits compared with epoch two, while observed breaks fall from 25 to 19 chats. The manifest lists local paths under the ignored `runs/` directory. The original checkpoints are on the Modal volume `dramatist-sft`. Raw evaluation records stay local.
 
-**Preparation status.** The [custom reward](../dramatist/rl/zero_repeat.py) and [earlier calibration](#live-275m-calibration) used the prior checkpoint selection. The [existing configuration](../configs/rl/zero-repeat.json) and existing data manifests still identify those older exports. Keep them for reproducibility. Before training with the selected weights, bind the reward profiles to the new hashes, refresh checkpoint-specific histories and validate calibration. Keep evaluation chats separate from RL data.
+**Current study.** Use [the epoch 3 plans](zero-e3.md) and [diagnostic report](zero-sft-diagnostics.md) for the selected checkpoints. The selected `zero-e3-b` reward compares four alternatives from the same prompt. It uses the frozen epoch-three splits and has its own calibration preflight. The earlier training allocations and [live 275M calibration](#live-275m-calibration) below describe the historical `zero-repeat-v1` controls.
 
 ## Matched Inkling results
 

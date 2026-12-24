@@ -1,0 +1,90 @@
+# Zero epoch 3 · Variant B
+
+**Selected reward `zero-e3-b`.** All three sizes use four independent quality ratings per reply and one comparison of the four replies to the current prompt. Each comparison sees only that conversation and its alternatives. The scorer uses no historical memory, phrase or length deductions, or reward ramp. See [the research note](zero-e3-diversity.md) for the trade-offs.
+
+All three policies start from the **original, unconverted Modal exports** on volume `dramatist-sft`, under `runs/zero-three-size-lora/{275m,450m,810m}/epoch-3`. The [selection manifest](zero-rl-selection.json) pins the BF16 weights at step 522, trained with rank-64 LoRA. The existing MLX trainer and evaluator read these files directly. The SFT training record uses `backend=cuda`.
+
+The [diagnosis](zero-sft-diagnostics.md) uses 12,000 archived replies and 108 factual probes. The new profiles, six splits and training and evaluation plans passed offline checks. Live judge calibration, GRPO and new benchmark runs are pending. No improvement has been measured.
+
+## What each reward targets
+
+| Model | Priority and example | Voice | World | Personality | Engagement |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 275M | Keep identity consistent from the first challenge. “No. I am a man.” contradicts “Are you human?” and correctly rejects “Are you a program?” Check the poet and drawing. | 12% | 32% | 31% | 25% |
+| 450M | Notice a changed request or an answer to an earlier question. Reward a specific refusal and moving on afterward. Distinguish four people from 34 flowers. | 15% | 24% | 21% | 40% |
+| 810M | Allow a direct assertion when warranted. Respond to new details instead of reciting “I am a man.” Preserve the choice to enter, The Decision and the name Negazione. | 18% | 32% | 16% | 34% |
+
+The [Variant B profile](../configs/rl/zero-e3-b.json) reuses the [size-specific weights](../configs/rl/zero-e3.json), removes the old penalties and strengthens the voice and engagement criteria. The profiles extend the four [Zero axes](../configs/rl/axes) with size-specific examples. The [scorer](../dramatist/rl/zero_repeat.py) takes four independent 0–10 ratings. An adequate answer earns about 6 and an exceptional one about 9. The judge sees the character reference, conversation and candidate. It sees no source labels, policy name, withheld reply or other ratings. Blank replies or two or more zero votes receive zero. Decisive violations include denying personhood, admitting machine identity and performing the requested errand.
+
+### One comparison per group
+
+The [comparison judge](../configs/rl/zero-e3-b.md) sees a shuffled set of four alternatives and the history up to the visitor's last message. It returns four integers from 0 to 10. A justified repeat can receive full credit. Changing the wording of an already answered question earns little. Equally good answers can tie. The judge sees no quality scores, prompt labels, or examples from other conversations.
+
+The [group scorer](../dramatist/rl/zero_group.py) maps scores back to the original order and caches the comparison with the exact candidates, history, judge and rubric. Only after combining scores does the trainer calculate relative advantages. A shared bonus applied equally to the whole group would cancel out during normalization.
+
+For each reply let **Q** be its weighted quality score on a 0–1 scale and **D** its comparison rating divided by ten. The starting formula is **Q × (0.8 + 0.2 × D)**. The 20% influence is a provisional choice shared by the three sizes. A quality score of zero stays zero. The training log records the difference between final reward and Q in the existing penalty field. All behavioral judgments come from Inkling.
+
+The earlier `zero-e3-v1` runs are preserved separately. Their deterministic penalties and earlier-chat sample bank are inactive in Variant B. An emerging habit that appears only across unrelated conversations may escape this judge. Inspect that behavior in evaluation.
+
+## Frozen data
+
+Each size has **200 training and 200 development histories** in `runs/zero-e3/SIZE/{train,development}.json`. The table gives the counts in each split. These are types of challenge, including both failures and successful responses. They do not estimate the frequency of failure.
+
+| Size | Identity | Identity follow-up | Task follow-up | World recall | Task or role | Engagement |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 275M | 64 | 24 | 24 | 44 | 16 | 28 |
+| 450M | 36 | 28 | 48 | 38 | 18 | 32 |
+| 810M | 20 | 48 | 22 | 50 | 16 | 44 |
+
+Visitor wording comes from development material and new scripts. The selected SFT produced the assistant turns locally without a system prompt. Review excluded contaminated histories, retried discarded branches and cut longer chats immediately before the target answer. The 450M and 810M training sets include 23 and 24 additional single-topic histories respectively. Each prompt ends with a visitor message. Only `messages` enters the policy. The withheld answer, review labels and raw draw hashes stay in the separate local `selection.csv` audit.
+
+The [exporter](../scripts/export_zero_e3.py) checks the [six file hashes](../configs/rl/zero-e3-data.json), source draws, exact quotas, factual topics, reserved variants and ChatML lengths. All 1,200 source cases are distinct. No normalized visitor turn crosses the train/development boundary. Screening also checks archived benchmarks, the SFT corpus and the [calibration pairs](../configs/rl/zero-e3-pairs.json). Exact matching cannot exclude paraphrases. Development examples were selected for these risks, so use the matched benchmark for the final comparison.
+
+Run these offline checks from the checkout with the local archives and retained tokenizers. The six unchanged files retain their original `zero-e3-v1` source tag. Select `--reward-version zero-e3-b` for training. The exporter refreshes `runs/zero-e3/zero-e3-b-datasets.zip` with the six splits, rendered rubrics, validation summaries, study configuration and digests. Use `--build` only to reproduce the splits from the reviewed draws.
+
+```sh
+.venv/bin/python -m scripts.diagnose_zero_sft
+.venv/bin/python -m scripts.export_zero_e3
+for size in 275m 450m 810m
+do
+  .venv/bin/python -m scripts.calibrate_zero_e3 --size "$size"
+done
+```
+
+The calibration manifests contain 24 synthetic groups per size, balanced across identity, tasks, world and repetition. Two extra alternatives contextualize each original labelled pair for the comparison judge. Only the labelled pair receives quality ratings. That makes 192 axis calls and 24 group calls per size for live calibration. Only the offline preflight ran. Prior calibration of the older 275M profile does not establish judge quality on these profiles.
+
+## Launch training on Modal
+
+Run `python reinforce_modal.py` from the project root to check the three plans without starting a job. Use a Python environment with Modal and the Inkling dependencies for launch. Add `--launch` to start all three workers on one paid L4. The launcher supplies the Tinker login through a temporary Modal secret and uses offline W&B logging. It uploads only the training splits alongside the code and profiles. Each worker verifies its original epoch-three export on the `dramatist-sft` volume.
+
+The local receipt `runs/zero-e3/variant-b-modal.json` identifies the detached call. Check that call before moving the receipt for a retry. Workers save progress, judge records, recovery states and final exports under `runs/zero-e3/SIZE/variant-b/rl` on the volume. The latest optimizer state is copied at step 1 and every five steps. A retry resumes matching plans and skips completed exports. The app has a three-hour timeout. Evaluation is a separate operation.
+
+## Reopen a plan later
+
+The three complete SFT directories are backed up together in a private Hugging Face model repository. The local receipt `runs/zero-e3/verified.json` gives the repository, pinned revision and all file digests. The backup contains nine files per size under `275m/`, `450m/` and `810m/`, plus a README and checksums. The 18 local weight files were removed after verification. That cleanup included the earlier 810M RL export and two recovery states, which are outside this backup.
+
+To restore just the original weight file into an existing local checkpoint directory, choose one size. The other checkpoint files and original Modal exports are retained.
+
+```sh
+size=275m
+model="runs/zero-three-size-lora/$size/epoch-3"
+run="runs/zero-e3/$size"
+runs/lr-env/bin/modal volume get dramatist-sft "$model/model.safetensors" "$model/model.safetensors"
+```
+
+The following commands revalidate the saved plans offline. If weights are absent, previews rely on the pinned digest. Live runs require the original weight file and verify it before starting. Omit `--resume` only when preparing a new output directory. The trainer rejects a different size, tokenizer or prompt file. The evaluator checks the original training metadata and file hashes, the benchmark inputs and the RL plan.
+
+```sh
+.venv/bin/python -m dramatist reinforce --reward-version zero-e3-b \
+  --model "$model" --prompts "$run/train.json" --output "$run/variant-b/rl" --resume --plan-only
+.venv/bin/python -m scripts.evaluate_zero_e3 --size "$size"
+```
+
+Training uses 100 updates, two histories per step and four rollouts each, covering all 200 histories once. Each update uses 32 quality calls and two group comparisons. This totals 3,400 initial requests per size before retries. The snapshots are steps 0, 25, 50, 75 and 100. Step 0 is the original SFT. For each later step the [evaluation script](../scripts/evaluate_zero_e3.py) applies the saved adapter to a fresh copy of that same SFT in memory.
+
+**Live operation only.** The following options contact the free Inkling tier on Tinker. They require the `inkling` dependencies and credentials. The local evaluation archive supplies its pinned `ink.py` visitor and reply judge. To use the installed study dependencies, set `PYTHONPATH="$PWD/runs/zero-810m-inkling/env/lib/python3.12/site-packages:$PWD"` in the command environment.
+
+- For judge calibration, add `--live` to the calibration command. Inspect disputed zero votes and pair rankings before training.
+- For training, remove `--plan-only` from the matching resume command above. Keep `--resume`.
+- For development, append `--live development --step 0` to the evaluation command and repeat with each available step. Compare only the newly sampled last reply on each fixed history, using the same seed across steps.
+- For the final comparison, append `--live matched --step N` with the selected step. Each of 250 fixed openings continues for 16 adaptive turns with seed 42, temperature 0.7, presence penalty 1.5, a 1,024-token limit and no system prompt. Compare to the archived SFT under the same protocol. The separate reply-v2 judge rechecks proposed breaks. Review identity failures, repeated questions and replies, factual consistency, fidelity, diversity and length before adopting an update.

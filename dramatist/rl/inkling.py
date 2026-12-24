@@ -1,4 +1,4 @@
-"""Native Tinker scalar reward judge, pinned to the free Inkling sampler."""
+"""Native Tinker reward judge, pinned to the free Inkling sampler."""
 
 import asyncio
 import hashlib
@@ -7,7 +7,7 @@ import re
 import time
 from pathlib import Path
 
-from . import rewards
+from . import rewards, zero_group
 
 MODEL = "thinkingmachines/Inkling-2-Mini:peft:65536:free"
 URL = "tinker://sampling"
@@ -85,18 +85,23 @@ class InklingJudge:
     async def complete(self, messages, *, max_tokens, temperature, parse_json, json_schema=None):
         if self.client is None:
             raise RuntimeError("Call await judge.connect() first")
-        if parse_json is not rewards.parse_score or json_schema not in (None, rewards.SCHEMA):
-            raise ValueError("InklingJudge supports scalar character scores only")
+        group = parse_json is zero_group.parse_scores and json_schema is None
+        if not group and (
+            parse_json is not rewards.parse_score or json_schema not in (None, rewards.SCHEMA)
+        ):
+            raise ValueError("Unsupported Inkling reward schema")
         messages = [dict(m) for m in messages]
         payload = json.dumps(messages, ensure_ascii=False, separators=(",", ":")).encode()
         seed = int(hashlib.sha256(payload).hexdigest()[:7], 16)
-        prefix = '{"score":'
+        prefix = '{"scores":[' if group else '{"score":'
         for attempt in range(ATTEMPTS):
             if attempt == 1:
                 messages[0]["content"] += (
-                    "\nUse a single integer from 0 through 10 without a denominator or explanation."
+                    '\nReturn only {"scores":[a,b,c,d]} with four integers from 0 through 10.'
+                    if group
+                    else "\nUse a single integer from 0 through 10 without a denominator or explanation."
                 )
-            if attempt == 4:
+            if attempt == 4 and not group:
                 prefix = ""
                 messages[0]["content"] += (
                     "\nFor this retry return only the integer as digits. "
@@ -111,7 +116,7 @@ class InklingJudge:
             )
             log = {
                 "model": MODEL,
-                "task": "character_reward",
+                "task": "group_diversity" if group else "character_reward",
                 "attempt": attempt,
                 "prompt": len(ids),
                 "output": 0,
@@ -135,7 +140,9 @@ class InklingJudge:
                 text = self.renderer.decode(sequence)
                 if not prefix and re.fullmatch(r"10|[0-9]", text):
                     text = '{"score":' + text + "}"
-                if not re.fullmatch(r'\{\s*"score"\s*:\s*(?:10|[0-9])\s*\}', prefix + text):
+                if not group and not re.fullmatch(
+                    r'\{\s*"score"\s*:\s*(?:10|[0-9])\s*\}', prefix + text
+                ):
                     raise ValueError("Invalid Inkling score")
                 score = parse_json(prefix + text)
                 log["valid"] = True

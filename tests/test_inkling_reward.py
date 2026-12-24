@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from dramatist.rl import inkling, rewards
+from dramatist.rl import inkling, rewards, zero_group
 
 
 def response(text, stop="stop"):
@@ -86,6 +86,21 @@ class TestInklingReward(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(entry["model"], self.judge.model)
         self.assertNotIn("private", self.path.read_text())
         self.assertNotIn("secret", self.path.read_text())
+
+    async def test_group_response_and_retry(self):
+        self.sample.side_effect = [response("4,5,6]}"), response("1,2,2,10]}")]
+        result = await rewards.request(
+            self.judge,
+            "rubric",
+            {"candidates": ["a", "b", "c", "d"]},
+            None,
+            zero_group.parse_scores,
+            128,
+        )
+        self.assertEqual(result, [1, 2, 2, 10])
+        self.assertTrue(self.sample.await_args.kwargs["prompt"].endswith('{"scores":['))
+        self.assertEqual([row["valid"] for row in self.logs()], [False, True])
+        self.assertEqual(self.logs()[-1]["task"], "group_diversity")
 
     async def test_strict_retries_and_digit_only_recovery(self):
         self.sample.side_effect = [

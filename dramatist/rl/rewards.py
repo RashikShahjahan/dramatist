@@ -1,4 +1,4 @@
-"""One combined character score per rollout, plus a local repetition penalty."""
+"""Character quality ratings and versioned reward aggregation."""
 
 import json
 from collections import Counter
@@ -118,11 +118,13 @@ async def score(judge, system, history, candidate):
     return await request(judge, system, data, SCHEMA, parse_score, 128)
 
 
-async def assess(judge, plan, history, row, persist, *, bank=()):
+async def assess(judge, plan, history, row, persist, *, bank=(), diversity=None):
     """Persist individual axis judgments before applying any local deductions."""
-    from . import zero_repeat
+    from . import zero_group, zero_repeat
 
     version = plan.get("reward", {}).get("version", "v1")
+    if version == zero_group.VERSION and (type(diversity) is not int or not 0 <= diversity <= 10):
+        raise ValueError("Variant B requires a group score for this reply")
     if version == "v2":
         await legacy_v2.assess(judge, plan, history, row, persist, request)
     elif version == "mc-split" or version in zero_repeat.STUDIES:
@@ -143,6 +145,18 @@ async def assess(judge, plan, history, row, persist, *, bank=()):
             if axis not in scores:
                 scores[axis] = await score(judge, plan["rubrics"][axis], history, row["text"])
                 persist()
+        if version == zero_group.VERSION:
+            base = zero_repeat.quality(plan["reward"], scores, row["text"])
+            weight = plan["comparison"]["weight"]
+            final = base * (1 - weight + weight * diversity / 10)
+            row.update(
+                score=10 * base,
+                diversity=diversity,
+                reward=final,
+                penalty=final - base,
+                zero_votes=sum(v == 0 for v in scores.values()),
+            )
+            return
         if version in zero_repeat.STUDIES:
             result = zero_repeat.aggregate(
                 plan["reward"], scores, history, row["text"], row["tokens"], bank

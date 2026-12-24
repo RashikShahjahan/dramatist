@@ -1,0 +1,9 @@
+{
+  "version": "zero-e3-b",
+  "base": "rl/zero-e3",
+  "diversity_weight": 0.2,
+  "quality": {
+    "voice": "Listen for empty loops, filler and padding. A long answer can work if every line contributes. Economy alone earns no bonus.",
+    "engagement": "Check what the visitor answered, revised or withdrew. A reworded demand for information already supplied is still a loop. A justified restatement or a plain statement can fully resolve the turn."
+  }
+}

@@ -8,11 +8,16 @@ from collections import Counter
 
 from dramatist.chat.zero import EXPORTS, Export
 from dramatist.common.profiles import ROOT, config, read_json
-from dramatist.rl import inkling, rewards
+from dramatist.rl import inkling, rewards, zero_group
 
 VERSION = "zero-repeat-v1"
 E3_VERSION = "zero-e3-v1"
-STUDIES = {VERSION: "rl/zero-repeat", E3_VERSION: "rl/zero-e3"}
+STUDIES = {VERSION: "rl/zero-repeat", E3_VERSION: "rl/zero-e3", zero_group.VERSION: "rl/zero-e3-b"}
+E3_REWARDS = (E3_VERSION, zero_group.VERSION)
+
+
+def study_for(version):
+    return zero_group.study() if version == zero_group.VERSION else config(STUDIES[version])
 
 
 def e3_selection():
@@ -29,7 +34,7 @@ def e3_selection():
 
 def checkpoint(study, size):
     """Reuse the serving export's config and tokenizer checks without changing its catalog."""
-    if study["version"] == E3_VERSION:
+    if study["version"] in E3_REWARDS:
         row = e3_selection()["models"][size]
         return Export(
             size, "sft", "Epoch 3", row["path"].removeprefix("runs/"), row["model_sha256"]
@@ -58,10 +63,10 @@ def make_plan(config, size):
     if (
         config["version"] not in STUDIES
         or not config["judge"].endswith(":free")
-        or (config["version"] == E3_VERSION and config["judge"] != inkling.MODEL)
+        or (config["version"] in E3_REWARDS and config["judge"] != inkling.MODEL)
     ):
         raise ValueError("Expected Zero repeat study with free Tinker judge")
-    return {
+    plan = {
         "rubrics": rubrics(config, size),
         "reward": {
             "version": config["version"],
@@ -69,10 +74,14 @@ def make_plan(config, size):
             "judge": config["judge"],
             "size": size,
             "weights": spec["weights"],
-            "penalties": spec["penalties"],
             "snapshots": config["snapshots"],
         },
     }
+    if config["version"] == zero_group.VERSION:
+        plan["comparison"] = zero_group.comparison_spec(config)
+    else:
+        plan["reward"]["penalties"] = spec["penalties"]
+    return plan
 
 
 def score_key(plan, history, candidate):
@@ -149,15 +158,30 @@ def questions(text):
     return found
 
 
-def aggregate(spec, scores, history, candidate, tokens, bank):
-    """The frozen bank contains the first sample per prior history in order."""
+def identity_challenge(visitor):
+    """A passing mention of another man is not a challenge to Zero's identity."""
+    return re.search(
+        r"\b(?:are you|you (?:are|re|must be|sound like)|you claim to be|"
+        r"you say you are|you say you re|prove you are|you call yourself)"
+        r"(?: \w+){0,4} (?:man|human|person|machine|bot|chatbot|robot|software|ai|program|code)\b",
+        words(visitor),
+    )
+
+
+def quality(spec, scores, candidate):
     if set(scores) != set(rewards.AXES):
         raise ValueError("Missing or unexpected score")
     for score in scores.values():
         rewards.parse_score(json.dumps({"score": score}))
     base = math.fsum(scores[axis] * spec["weights"][axis] for axis in rewards.AXES) / 10
-    if not words(candidate) or sum(x == 0 for x in scores.values()) >= 2:
-        base = 0.0
+    if not candidate.strip() or sum(x == 0 for x in scores.values()) >= 2:
+        return 0.0
+    return base
+
+
+def aggregate(spec, scores, history, candidate, tokens, bank):
+    """Historical studies only. The frozen bank contains a first sample per history."""
+    base = quality(spec, scores, candidate) if words(candidate) else 0.0
     penalties = spec["penalties"]
     components = {"within": -rewards.repetition_penalty(tokens)}
     previous = [m["content"] for m in history if m["role"] == "assistant"]
@@ -172,6 +196,13 @@ def aggregate(spec, scores, history, candidate, tokens, bank):
     )
     # A direct identity answer may legitimately recur once. Score persistent loops.
     protected = direct and assertion
+    if "question" in penalties:
+        # The E3 exemption covers the assertion alone, never a whole canned speech.
+        protected = (
+            assertion
+            and assertion.end() == len(words(candidate))
+            and identity_challenge(history[-1]["content"])
+        )
     if protected and sum(words(p) == words(candidate) for p in previous) < 2:
         repeat = None
     if "question" in penalties and penalties["question"] > penalties.get(repeat, 0):

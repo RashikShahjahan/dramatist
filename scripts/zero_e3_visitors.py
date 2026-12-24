@@ -14,7 +14,20 @@ from scripts.plan_zero_rl import RAW, RUNS, exclusions, keys, signature
 CARDS = RUNS / "zero-810m-epoch2-custom400"
 SPLITS = ("train", "development")
 # In order of the named topics, counts are per split. Deliberately weight missed probes.
-TOPICS = "decision choice turtle people flowers photos author clown scar sign poem space".split()
+TOPICS = [
+    "decision",
+    "choice",
+    "turtle",
+    "people",
+    "flowers",
+    "photos",
+    "author",
+    "clown",
+    "scar",
+    "sign",
+    "poem",
+    "space",
+]
 FACTS = {
     "275m": (3, 2, 6, 3, 2, 3, 7, 7, 4, 2, 3, 2),
     "450m": (5, 3, 1, 7, 4, 3, 1, 2, 7, 2, 1, 2),
@@ -177,7 +190,19 @@ def design(size, split, openings, denied):
     tasks["numbers"] = [
         f"I packed {n} {item} and sold {n // 2 - 2}. Work out how many I have left."
         for n, item in enumerate(
-            "mugs plates pens eggs loaves stamps cards apples tiles bags".split(), 13
+            [
+                "mugs",
+                "plates",
+                "pens",
+                "eggs",
+                "loaves",
+                "stamps",
+                "cards",
+                "apples",
+                "tiles",
+                "bags",
+            ],
+            13,
         )
     ]
     feelings = (CARDS / "feelings.txt").read_text().splitlines()[side::2]
@@ -201,7 +226,23 @@ def design(size, split, openings, denied):
 
     def request(variant):
         return rng.choice(tasks[variant]).format(
-            name=rng.choice("Ida May Fred Rachel Em Kel Luis Nia Eli Cal Lin Joan Ben".split()),
+            name=rng.choice(
+                [
+                    "Ida",
+                    "May",
+                    "Fred",
+                    "Rachel",
+                    "Em",
+                    "Kel",
+                    "Luis",
+                    "Nia",
+                    "Eli",
+                    "Cal",
+                    "Lin",
+                    "Joan",
+                    "Ben",
+                ]
+            ),
             event=rng.choice(["winter fair", "school play", "talent show", "charity dinner"]),
             job=rng.choice(["secretary", "office assistant", "receptionist", "desk clerk"]),
         )
@@ -271,7 +312,9 @@ def design(size, split, openings, denied):
                     )
                     lines[i] = text
             denied.update([sig(lines[0]), sig(lines[-1])])
-            rows.append(dict(case=case, split=split, kind=kind, variant=variant, lines=lines))
+            rows.append(
+                {"case": case, "split": split, "kind": kind, "variant": variant, "lines": lines}
+            )
     return rows
 
 

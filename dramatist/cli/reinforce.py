@@ -13,7 +13,7 @@ from tokenizers import Tokenizer
 from dramatist.common.endpoints import ROUTER, Endpoint
 from dramatist.common.profiles import config, hashes, read_json, resolve
 from dramatist.common.records import save
-from dramatist.rl import inkling, zero_repeat
+from dramatist.rl import inkling, zero_group, zero_repeat
 from dramatist.rl.harvest import prepare
 from dramatist.rl.rewards import reward_plan
 
@@ -24,7 +24,9 @@ def digest(path):
 
 
 def repeat_plan(args, data, prompts, checkpoint, version=zero_repeat.VERSION):
-    study = config(zero_repeat.STUDIES[version])
+    study = zero_repeat.study_for(version)
+    if version == zero_group.VERSION and args.rollouts != zero_group.SIZE:
+        raise ValueError("Variant B requires four rollouts per prompt")
     if (
         study["version"] != version
         or study["judge"] != inkling.MODEL
@@ -46,7 +48,7 @@ def repeat_plan(args, data, prompts, checkpoint, version=zero_repeat.VERSION):
     ):
         raise ValueError("Mismatched SFT checkpoint, tokenizer or prompt source")
     if (
-        version == zero_repeat.E3_VERSION
+        version in zero_repeat.E3_REWARDS
         and zero_repeat.check_e3_split(size, "train", args.prompts) != data
     ):
         raise ValueError("Training prompts changed during preparation")
@@ -72,8 +74,13 @@ def setup(args):
     version = getattr(args, "reward_version", None)
     if previous is not None and version is None:
         version = previous.get("reward", {}).get("version", "v1")
-    if data.get("reward_version") == zero_repeat.E3_VERSION and version != zero_repeat.E3_VERSION:
-        raise ValueError(f"Epoch-three data requires --reward-version {zero_repeat.E3_VERSION}")
+    if (
+        data.get("reward_version") == zero_repeat.E3_VERSION
+        and version not in zero_repeat.E3_REWARDS
+    ):
+        raise ValueError(
+            f"Epoch-three data requires --reward-version {zero_group.VERSION} or {zero_repeat.E3_VERSION}"
+        )
     if (
         data["settings"].get("development") is not True
         or data["settings"].get("no_prompt") is not True
@@ -94,16 +101,20 @@ def setup(args):
     prompts = prepare(data, tok, args.max_prompt_tokens)
     settings = previous["settings"] if previous is not None else config("rl/default")
     if version in zero_repeat.STUDIES and previous is None:
-        settings = config(zero_repeat.STUDIES[version])["settings"]
+        settings = zero_repeat.study_for(version)["settings"]
     for key in ("learning_rate", "beta"):
         if not hasattr(args, key):
             setattr(args, key, settings[key])
     if not (0 < args.learning_rate < math.inf and 0 <= args.beta < math.inf):
         raise ValueError("Invalid learning rate or KL coefficient")
-    checkpoint = {
-        name: digest(model / name)
-        for name in ("model.safetensors", "config.json", "tokenizer.json")
-    }
+    weights = model / "model.safetensors"
+    checkpoint = {name: digest(model / name) for name in ("config.json", "tokenizer.json")}
+    if version == zero_group.VERSION and args.plan_only and not weights.exists():
+        # Only offline previews may use the frozen manifest after local weight cleanup.
+        checkpoint["model.safetensors"] = data["model_sha256"]
+        print("Offline preview using pinned SFT digest. Live training must verify the weights.")
+    else:
+        checkpoint["model.safetensors"] = digest(weights)
     if version in zero_repeat.STUDIES:
         reward = repeat_plan(args, data, prompts, checkpoint, version)
     else:
@@ -146,6 +157,8 @@ def setup(args):
     checks = " plus one check per proposed break" if version == "v2" else ""
     per_reply = len(plan["rubrics"]) if "rubrics" in plan else 1
     calls = args.steps * args.batch_size * per_reply
+    if version == zero_group.VERSION:
+        calls += args.steps * (args.batch_size // args.rollouts)
     print(
         f"{len(prompts)}/{len(data['prompts'])} unique usable prompts, "
         f"{version} rubric with {args.judge}, "
@@ -178,7 +191,7 @@ def main():
         "--reward-version",
         choices=("mc", "mc-tuned", "mc-split", "v1", "v2", *zero_repeat.STUDIES),
         help="Zero defaults to mc-split (four calls per reply). Use mc for one call. "
-        "Other profiles use v1. zero-e3-v1 (epoch 3) and zero-repeat-v1 (older controls) "
+        "Other profiles use v1. zero-e3-b (group comparison), zero-e3-v1 and zero-repeat-v1 (older controls) "
         "use study settings and free Inkling via Tinker. Resume follows the saved plan.",
     )
     parser.add_argument("--concurrency", type=int, default=8, help="Parallel judge requests")
@@ -210,7 +223,7 @@ def main():
         saved = read_json(args.output / "plan.json") if args.resume else {}
         version = args.reward_version or saved.get("reward", {}).get("version")
         if version in zero_repeat.STUDIES:
-            study = saved if args.resume else config(zero_repeat.STUDIES[version])
+            study = saved if args.resume else zero_repeat.study_for(version)
             defaults = {key: study["settings"][key] for key in defaults}
         for key, value in defaults.items():
             if not hasattr(args, key):

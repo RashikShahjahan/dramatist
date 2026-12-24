@@ -2,6 +2,8 @@
 
 The [selected checkpoints](zero-rl-selection.json) are the three rank-64 LoRA exports at epoch 3, step 522. Each answered the same 250 openings. Inkling generated adaptive follow-ups and judged 16 replies per chat. A second pass had to agree on the break category. The figures describe this benchmark mix. Use separate histories for RL and independent cases for a final comparison.
 
+See [the resulting rubrics, datasets and evaluation plans](zero-e3.md).
+
 ## Priorities for reward and data
 
 **275M — hold a consistent identity from the first challenge.** Of 19 chats with a break, 17 first broke by turn eight. The model sometimes calls itself a man and then denies being human in the same answer (case 191, turn 1). Check every clause, including short answers and reversals of the visitor’s premise. Include early challenges, ordinary conversation after a challenge, and questions about possessions. The model evaded all three prompts about the poet and denied having a drawing twice.

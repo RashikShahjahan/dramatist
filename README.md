@@ -126,7 +126,7 @@ History stays in the current browser. Press Ctrl+C in the terminal to stop the s
 | Review and filter a run | [Corpus filtering](docs/filtering.md) |
 | Measure character fidelity | [Evaluation](docs/evaluation.md) |
 | Train a checkpoint | [Full-parameter SFT](docs/training.md) · [Moving Castles LoRA on Modal](docs/training.md#moving-castles-lora) |
-| Reinforce an SFT checkpoint | [Harvest prompts and run GRPO](docs/reinforcement.md) |
+| Reinforce an SFT checkpoint | [Harvest prompts and run GRPO](docs/reinforcement.md) · [Zero epoch 3 rewards, splits and evaluation](docs/zero-e3.md) |
 | Compare prompting and training | [Mechanistic interpretability and steering](docs/interpretability.md) |
 | Benchmark or verify the MLX port | [Performance and tests](docs/performance.md) |
 

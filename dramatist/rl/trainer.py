@@ -21,7 +21,7 @@ from dramatist.training.checkpoint import export
 from dramatist.training.optimizer import lr_factor
 from dramatist.training.tracking import rl_metrics, training_run
 
-from . import zero_repeat
+from . import zero_group, zero_repeat
 from .lora import attach_lora, merge_lora
 from .loss import advantages, log_probs, loss
 from .rewards import WEIGHTS, assess
@@ -75,20 +75,33 @@ async def collect(path, policy, tokenizer, prompts, indices, judge, plan, args, 
         save(path, batch)
 
     slots = asyncio.Semaphore(args.concurrency)
-    repeat = plan.get("reward", {}).get("version") in zero_repeat.STUDIES
-    bank = zero_repeat.recent_replies(path.parent, step) if repeat else ()
+    version = plan.get("reward", {}).get("version")
+    historical = version in (zero_repeat.VERSION, zero_repeat.E3_VERSION)
+    bank = zero_repeat.recent_replies(path.parent, step) if historical else ()
 
-    async def judge_one(group, row):
+    def persist():
+        save(path, batch)
+
+    async def judge_one(history, row, diversity):
         async with slots:
-            options = {"bank": bank} if repeat else {}
-            await assess(
-                judge, plan, group["prompt"]["messages"], row, lambda: save(path, batch), **options
-            )
+            await assess(judge, plan, history, row, persist, bank=bank, diversity=diversity)
+
+    async def judge_group(group):
+        history = group["prompt"]["messages"]
+        rows = group["replies"]
+        scores = [None] * len(rows)
+        if version == zero_group.VERSION:
+            async with slots:
+                scores = await zero_group.compare(
+                    judge, plan, history, [r["text"] for r in rows], group, persist
+                )
+        async with asyncio.TaskGroup() as tasks:
+            for row, score in zip(rows, scores, strict=True):
+                tasks.create_task(judge_one(history, row, score))
 
     async with asyncio.TaskGroup() as tasks:
         for group in batch["groups"]:
-            for row in group["replies"]:
-                tasks.create_task(judge_one(group, row))
+            tasks.create_task(judge_group(group))
     for group in batch["groups"]:
         rows = group["replies"]
         relative = advantages([r["reward"] for r in rows])
@@ -148,6 +161,8 @@ def gradients(policy, reference, batch, args):
         metrics["dimensions"] = {
             key: fmean(r["axis_scores"][key] for r in rows) for key in rows[0]["axis_scores"]
         }
+        if "diversity" in rows[0]:
+            metrics["dimensions"]["diversity"] = fmean(r["diversity"] for r in rows)
     elif "break_category" in rows[0]:
         ratings = [r["rating"] for r in rows if "rating" in r]
         metrics["hard_breaks"] = sum(r["break_category"] != "none" for r in rows)
@@ -179,7 +194,7 @@ def schedule(count, args):
         del pool[:size]
 
 
-async def train(args, prompts, tokenizer, judge, plan):
+async def train(args, prompts, tokenizer, judge, plan, *, on_step=None):
     with training_run(
         args,
         "rl",
@@ -187,10 +202,10 @@ async def train(args, prompts, tokenizer, judge, plan):
         character=plan["character"],
         reward_version=plan.get("reward", {}).get("version", "v1"),
     ) as run:
-        await _train(args, prompts, tokenizer, judge, plan, run)
+        await _train(args, prompts, tokenizer, judge, plan, run, on_step)
 
 
-async def _train(args, prompts, tokenizer, judge, plan, run):
+async def _train(args, prompts, tokenizer, judge, plan, run, on_step=None):
     mx.set_cache_limit(512 * 2**20)
     mx.random.seed(args.seed)
     policy, reference = models(args)
@@ -231,7 +246,10 @@ async def _train(args, prompts, tokenizer, judge, plan, run):
         tmp.replace(latest)
         if step in snapshots:
             preserve_state(latest, step)
-        run.log(rl_metrics(batch, {**metrics, "lr": lr}))
+        report = rl_metrics(batch, {**metrics, "lr": lr})
+        run.log(report)
+        if on_step is not None:
+            on_step(report)
 
     dest = args.output / f"step-{args.steps}"
     if not dest.exists():

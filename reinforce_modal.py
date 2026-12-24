@@ -1,0 +1,276 @@
+"""Check the three saved Zero Variant B plans, then optionally train on Modal."""
+
+import argparse
+import asyncio
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+ROOT = Path("runs/zero-e3")
+SIZES = ("275m", "450m", "810m")
+
+
+def fingerprint(plan):
+    portable = {k: v for k, v in plan.items() if k not in {"model", "prompts"}}
+    return hashlib.sha256(json.dumps(portable, sort_keys=True).encode()).hexdigest()
+
+
+def preflight():
+    from dramatist.common.profiles import ROOT as project
+    from dramatist.common.profiles import hashes, read_json
+    from dramatist.rl import inkling, zero_group, zero_repeat
+
+    study = zero_group.study()
+    expected = {}
+    for size in SIZES:
+        data = zero_repeat.check_e3_split(size, "train", ROOT / size / "train.json")
+        plan = read_json(ROOT / size / "variant-b/rl/plan.json")
+        frozen = zero_repeat.make_plan(study, size)
+        pins = zero_repeat.checkpoint(study, size).hashes()
+        if (
+            any(plan[k] != v for k, v in frozen.items())
+            or plan["settings"]
+            != dict(study["settings"], judge=inkling.MODEL, judge_url=inkling.URL)
+            or plan["model_sha256"]
+            != {k: pins[k] for k in ("config.json", "tokenizer.json", "model.safetensors")}
+            or plan["character_sha256"] != hashes(project / "characters" / study["character"])
+            or plan["prompts_sha256"]
+            != hashlib.sha256((ROOT / size / "train.json").read_bytes()).hexdigest()
+            or len(data["prompts"]) != 200
+        ):
+            raise ValueError(f"{size} plan does not match the frozen study")
+        expected[size] = fingerprint(plan)
+        print(size, zero_group.VERSION, plan["settings"]["steps"], "updates", expected[size])
+    return expected
+
+
+async def worker(size, expected):
+    from dramatist.cli.reinforce import digest, setup
+    from dramatist.common.profiles import read_json
+    from dramatist.common.records import save
+    from dramatist.rl import inkling, modal_scan, trainer, zero_group, zero_repeat
+
+    selection = zero_repeat.e3_selection()
+    source = selection["models"][size]
+    model = Path("/outputs") / source["path"]
+    meta = read_json(model / "training.json")
+    required = {k: selection[k] for k in ("epoch", "step", "method", "rank")}
+    required.update(size=size, backend="cuda", merged=True, data_sha256=source["data_sha256"])
+    if any(meta.get(k) != v for k, v in required.items()):
+        raise ValueError(f"Unexpected original SFT metadata for {size}")
+
+    vault = Path("/outputs") / ROOT / size / "variant-b/rl"
+    scratch = Path("/tmp") / f"variant-b-{size}"
+    if (vault / "plan.json").exists():
+        if fingerprint(read_json(vault / "plan.json")) != expected:
+            raise ValueError("Refusing to resume a different study")
+        if (vault / "complete.json").exists():
+            print(size, "already complete")
+            return
+        shutil.copytree(vault, scratch, ignore=shutil.ignore_patterns("*.partial"))
+        latest = scratch / "latest.safetensors"
+        snapshots = sorted(scratch.glob("state-*.safetensors"))
+        if snapshots and latest.exists() and digest(snapshots[-1]) == digest(latest):
+            snapshots[-1].unlink()
+            snapshots[-1].hardlink_to(latest)
+    args = SimpleNamespace(
+        **zero_group.study()["settings"],
+        model=model,
+        prompts=ROOT / size / "train.json",
+        output=scratch,
+        resume=(scratch / "plan.json").exists(),
+        plan_only=False,
+        concurrency=8,
+        judge=inkling.MODEL,
+        judge_url=inkling.URL,
+        reward_version=zero_group.VERSION,
+    )
+    plan, prompts, tok = setup(args)
+    if fingerprint(plan) != expected:
+        raise ValueError("Remote study differs from the local plan")
+    print(size, "verified epoch 3 step 522", source["model_sha256"], len(prompts), "prompts")
+    modal_scan.install(read_json(model / "config.json")["linear_num_key_heads"])
+    judge = await inkling.InklingJudge(scratch / "usage.jsonl", args.concurrency).connect()
+    print(size, "connected", judge.model)
+    vault.mkdir(parents=True, exist_ok=True)
+    stamps = {}
+
+    def sync():
+        # Keep frequent judge writes and hard links local to the container.
+        for src in sorted(scratch.iterdir(), key=lambda f: f.name == "latest.safetensors"):
+            if not src.is_file() or src.name.endswith((".tmp", ".tmp.safetensors")):
+                continue
+            stamp = src.stat().st_mtime_ns
+            if stamps.get(src) != stamp:
+                tmp = vault / (src.name + ".partial")
+                shutil.copyfile(src, tmp)
+                tmp.replace(vault / src.name)
+                stamps[src] = stamp
+
+    def progress(report):
+        step = report["step"]
+        with (scratch / "metrics.jsonl").open("a") as f:
+            print(json.dumps(report), file=f)
+        if step == 1 or step % 5 == 0:
+            sync()
+        save(vault / "progress.json", report)
+        print(
+            size,
+            "step",
+            step,
+            "reward",
+            report["train/reward"],
+            "KL",
+            report["train/kl"],
+            "diversity",
+            report.get("judge/diversity"),
+            "tokens",
+            report["train/tokens"],
+        )
+
+    sync()
+    try:
+        await trainer.train(args, prompts, tok, judge, plan, on_step=progress)
+    finally:
+        sync()
+    name = f"step-{args.steps}"
+    shutil.copytree(scratch / name, vault / name, dirs_exist_ok=True)
+    sha = digest(scratch / name / "model.safetensors")
+    if digest(vault / name / "model.safetensors") != sha:
+        raise RuntimeError("Merged checkpoint failed verification")
+    save(vault / "complete.json", {"size": size, "step": args.steps, "sha256": sha})
+    print(size, "complete", sha)
+
+
+def launch(expected):
+    import modal
+    from tinker.lib._auth_token_provider import ApiKeyAuthProvider
+
+    receipt = ROOT / "variant-b-modal.json"
+    if receipt.exists():
+        raise RuntimeError(f"Check the existing call in {receipt} before resubmitting")
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    provider = ApiKeyAuthProvider.create_or_env() or ApiKeyAuthProvider.create_from_stored()
+    if provider is None:
+        raise RuntimeError("Sign into Tinker before launching")
+    secret = modal.Secret.from_dict({"TINKER_API_KEY": provider.api_key})
+    app = modal.App("dramatist-zero-e3-b")
+    volume = modal.Volume.from_name("dramatist-sft")
+    deps = [
+        x if not x.startswith("mlx==") else x.replace("mlx==", "mlx[cuda12]==")
+        for x in Path("requirements.txt").read_text().splitlines()
+        if not x.startswith(("transformer-lens", "onnxruntime"))
+    ]
+    image = (
+        modal.Image.debian_slim(python_version="3.12")
+        .apt_install("libgomp1")
+        .pip_install(*deps)
+        .env(
+            {
+                "PYTHONPATH": "/code",
+                "HF_HUB_OFFLINE": "1",
+                "TOKENIZERS_PARALLELISM": "false",
+                "OMP_NUM_THREADS": "1",
+            }
+        )
+        .pip_install("nvidia-cuda-nvcc-cu12", "nvidia-cuda-cccl-cu12")
+        .pip_install("nvidia-cuda-runtime-cu12")
+        .run_commands(
+            "python -c \"import sysconfig,pathlib,shutil; p=pathlib.Path(sysconfig.get_paths()['purelib'])/'nvidia'; [shutil.copytree(d,'/opt/cuda/include',dirs_exist_ok=True) for d in p.glob('cuda*/include')]\"",
+            "ls /opt/cuda/include/cuda_bf16.h /opt/cuda/include/crt/host_config.h /opt/cuda/include/cuda/std >/dev/null",
+        )
+        .env({"CUDA_HOME": "/opt/cuda"})
+        .pip_install("tinker==0.43.0", "tml-renderers==0.5.2", "tiktoken==0.14.0")
+        .add_local_dir("dramatist", "/code/dramatist", ignore=lambda p: p.suffix != ".py")
+        .add_local_file("docs/zero-rl-selection.json", "/code/docs/zero-rl-selection.json")
+        .add_local_file("reinforce_modal.py", "/code/reinforce_modal.py")
+    )
+    for folder in ("configs", "characters/zero-rebuild"):
+        image = image.add_local_dir(
+            folder, "/code/" + folder, ignore=lambda p: p.suffix not in {".json", ".md"}
+        )
+    for size in expected:
+        path = ROOT / size / "train.json"
+        image = image.add_local_file(path, f"/code/{path}")
+
+    @app.function(
+        image=image,
+        gpu="L4",
+        cpu=(3, 4),
+        memory=(16384, 24576),
+        timeout=10800,
+        max_containers=1,
+        retries=0,
+        scaledown_window=2,
+        volumes={"/outputs": volume},
+        serialized=True,
+        secrets=[secret],
+    )
+    def train(plans):
+        import os
+        import subprocess
+        import sys
+        import time
+
+        volume.reload()
+        workers = {}
+        try:
+            for size, pin in plans.items():
+                env = dict(
+                    os.environ,
+                    WANDB_MODE="offline",
+                    WANDB_DISABLE_CODE="true",
+                    WANDB_NAME=f"zero-{size}-e3-variant-b",
+                    OPENBLAS_NUM_THREADS="1",
+                )
+                workers[size] = subprocess.Popen(
+                    [sys.executable, "-u", "/code/reinforce_modal.py", "--worker", size, pin],
+                    env=env,
+                    cwd="/code",
+                )
+            while any(p.poll() is None for p in workers.values()):
+                time.sleep(10)
+                volume.commit()
+        finally:
+            for proc in workers.values():
+                if proc.poll() is None:
+                    proc.terminate()
+            volume.commit()
+        results = {size: p.returncode for size, p in workers.items()}
+        if any(results.values()):
+            raise RuntimeError(f"Worker exit codes {results}")
+        return results
+
+    with modal.enable_output(), app.run(detach=True):
+        call = train.spawn(expected)
+        info = {
+            "app": app.app_id,
+            "call": call.object_id,
+            "revision": revision,
+            "plans": expected,
+            "start": time.time(),
+        }
+        with receipt.open("x") as f:
+            json.dump(info, f, indent=2)
+        print(info, flush=True)
+        try:
+            print(call.get(timeout=180))
+        except TimeoutError:
+            print("Detached call pending. Check the Modal app logs for progress.")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--worker"]:
+        asyncio.run(worker(*sys.argv[2:]))
+    else:
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument("--launch", action="store_true", help="Start paid GPU training")
+        args = parser.parse_args()
+        plans = preflight()
+        if args.launch:
+            launch(plans)

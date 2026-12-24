@@ -1,6 +1,7 @@
 # Reinforce a character checkpoint
 
-For the calibrated 275M Tinker reward, see the [Zero RL repeat study](zero-rl-repeat.md#live-275m-calibration).
+For the three selected Zero SFT checkpoints, see [epoch 3 rewards and evaluation](zero-e3.md).
+For the earlier calibrated 275M Tinker reward, see the [Zero RL repeat study](zero-rl-repeat.md#live-275m-calibration).
 The commands below use the existing OpenRouter workflow.
 
 Start with an [SFT checkpoint](training.md) such as `runs/sft/epoch-3`.

@@ -11,7 +11,7 @@ from tokenizers import Tokenizer
 from dramatist.chat.zero import TOKENIZER, verify
 from dramatist.common.profiles import ROOT, config, read_json
 from dramatist.common.records import save
-from dramatist.rl import rewards, zero_repeat
+from dramatist.rl import rewards, zero_group, zero_repeat
 from dramatist.rl.harvest import validate_messages
 from scripts.calibrate_zero_rl import CATEGORIES, calibrate, verify_saved
 from scripts.plan_zero_rl import keys, sha
@@ -71,9 +71,9 @@ def examples(pairs, deny):
     return result
 
 
-def prepare(size, folder):
-    study = config("rl/zero-e3")
-    if study["version"] != zero_repeat.E3_VERSION:
+def prepare(size, folder, *, variant_b=False):
+    study = zero_group.study() if variant_b else config("rl/zero-e3")
+    if study["version"] not in zero_repeat.E3_REWARDS:
         raise ValueError("Wrong reward version")
     model = zero_repeat.e3_selection()["models"][size]
     tokenizer_path = ROOT / model["path"] / "tokenizer.json"
@@ -96,6 +96,15 @@ def prepare(size, folder):
         "tokenizer_sha256": TOKENIZER,
         "splits_sha256": config("rl/zero-e3-data")[size],
     }
+    if variant_b:
+        alternatives = config("rl/zero-e3-b-alternatives")
+        for case in cases:
+            extra = alternatives[str(case["case"])]
+            options = case["answers"] + extra
+            if len(options) != 4 or len(set(options)) != 4 or not all(t.strip() for t in options):
+                raise ValueError("Expected four distinct calibration candidates")
+            case["alternatives"] = extra
+        manifest["required_comparisons"] = len(cases)
     path = folder / "manifest.json"
     if path.exists():
         if read_json(path) != manifest:
@@ -109,12 +118,16 @@ def prepare(size, folder):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--size", required=True, choices=("275m", "450m", "810m"))
-    parser.add_argument("--output", type=Path, help="Defaults to runs/zero-e3/SIZE/calibration")
+    parser.add_argument(
+        "--output", type=Path, help="Defaults to runs/zero-e3/SIZE/variant-b/calibration"
+    )
     parser.add_argument("--live", action="store_true", help="Request missing axes on free Inkling")
     args = parser.parse_args()
-    folder = args.output or DATA / args.size / "calibration"
-    manifest, tokenizer = prepare(args.size, folder)
-    print("Frozen 24 synthetic pairs", sha(folder / "manifest.json"))
+    folder = args.output or DATA / args.size / "variant-b/calibration"
+    manifest, tokenizer = prepare(args.size, folder, variant_b=True)
+    print(
+        "Frozen 24 synthetic four-reply groups with labelled pairs", sha(folder / "manifest.json")
+    )
     summary = folder / "summary.json"
     if args.live and not summary.exists():
         asyncio.run(calibrate(folder, manifest, tokenizer))

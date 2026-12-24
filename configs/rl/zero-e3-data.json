@@ -1,0 +1,14 @@
+{
+  "275m": {
+    "train": "c2ae3ffcb7361abb23ad4504dbc43b47dc4ef142fe6e680592b210d824582141",
+    "development": "319c26e1ea29f5396c448cbe59f7b8f8e51d9dfb3a2718bd695d4b7885933f76"
+  },
+  "450m": {
+    "train": "462cf4316457e692b808a5ac60a83bb8fa905297d9b56eb21549204b3dd37a0b",
+    "development": "c97e610cdadc5e6692faae8a5d417c660dab036ebfe61665d493db07ea7f4860"
+  },
+  "810m": {
+    "train": "4f8d43593ff48319a902248f54f2b4044a8d00a81cb5eb7a8f44ecdc6db809c0",
+    "development": "df01f0d31b7a0551fc8463856861749aec2e408393f6d6c650cec8af3860e320"
+  }
+}

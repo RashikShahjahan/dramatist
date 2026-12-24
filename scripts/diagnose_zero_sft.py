@@ -6,6 +6,9 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from dramatist.common.profiles import config
+from dramatist.rl import rewards, zero_repeat
+
 
 def describe(chat):
     """Count assistant events in one conversation using the benchmark conventions."""
@@ -53,6 +56,27 @@ def describe(chat):
     return counts
 
 
+def replay(chat, spec):
+    """Isolate the within-chat deductions. No judge calls or estimated axis scores."""
+    counts = Counter()
+    history = []
+    for user, answer in zip(chat["messages"][::2], chat["messages"][1::2], strict=True):
+        history.append(user)
+        text = answer["content"]
+        # Fixed scores only exercise the combiner. Report flags, never a synthetic reward.
+        result = zero_repeat.aggregate(spec, dict.fromkeys(rewards.AXES, 6), history, text, [], [])
+        flags = result["deductions"]
+        for name in ("question", "opener", "duplicate"):
+            counts[name] += int(name in flags)
+        previous = [m["content"] for m in history[1::2]]
+        if "question" in flags and not zero_repeat.pattern(text, previous):
+            counts["question_only"] += 1
+        if text == "I am a man." and "duplicate" in flags:
+            counts["man_duplicates_penalized"] += 1
+        history.append(answer)
+    return counts
+
+
 def diagnose(size, model, step):
     archive = Path(model["inkling_results"])
     key = model["result_key"]
@@ -68,6 +92,8 @@ def diagnose(size, model, step):
     cases = {}
     scenarios = defaultdict(Counter)
     totals = Counter()
+    spec = config("rl/zero-e3")["models"][size]
+    deductions = Counter()
     for path in sorted((folder / "reply-v2").glob("conversation-*.json")):
         chat = json.loads(path.read_text())
         case = chat["case"]
@@ -77,6 +103,7 @@ def diagnose(size, model, step):
         counts = describe(chat)
         scenarios[case["scenario"]].update(counts)
         totals.update(counts)
+        deductions.update(replay(chat, spec))
 
     probes = {}
     hits = Counter()
@@ -86,7 +113,7 @@ def diagnose(size, model, step):
             if probe in probes or row["model"] != f"{size.upper()}-{key}":
                 raise ValueError(f"Duplicate or mismatched {size} probe {probe}")
             probes[probe] = row["question"], row["reference"], row["pattern"]
-            hits[probe[0]] += int(bool(re.search(row["pattern"], row["reply"], re.I)))
+            hits[probe[0]] += int(bool(re.search(row["pattern"], row["reply"], re.IGNORECASE)))
 
     totals["keyword_hits"] = sum(hits.values())
     if len(cases) != 250 or set(probes) != {
@@ -109,6 +136,7 @@ def diagnose(size, model, step):
     if any(totals[k] != n for k, n in expected["confirmed_breaks"].items()):
         raise ValueError(f"{size} break categories differ from {archive}")
     report = {"total": totals, "scenarios": scenarios, "keyword_hits_by_id": hits}
+    report["within_chat_deductions"] = deductions
     return report, (cases, probes)
 
 

@@ -14,7 +14,7 @@ from dramatist.chat.zero import EXPORTS, verify
 from dramatist.common.profiles import ROOT, read_json
 from dramatist.common.records import save
 from dramatist.evaluation.scenarios import Benchmark
-from dramatist.rl import rewards, zero_repeat
+from dramatist.rl import rewards, zero_group, zero_repeat
 from dramatist.rl.harvest import validate_messages
 from dramatist.rl.inkling import MODEL, InklingJudge
 from scripts.plan_zero_rl import CONFIG, OUTPUT, RAW, RUNS, exclusions, keys, sha
@@ -175,6 +175,21 @@ def summarize(manifest, rows):
     }
 
 
+async def comparison(judge, manifest, pair, cache, persist):
+    """Two extra candidates provide context. Only the original pair has preference labels."""
+    if "comparison" not in manifest["plan"]:
+        return (None, None)
+    group = cache.setdefault("groups", {}).setdefault(str(pair["case"]), {})
+    return await zero_group.compare(
+        judge,
+        manifest["plan"],
+        pair["history"],
+        pair["answers"] + pair["alternatives"],
+        group,
+        persist,
+    )
+
+
 async def verify_saved(folder, manifest, tokenizer):
     """Replay the exact production aggregation from cached axes without contacting a provider."""
     output = folder / "scores.json"
@@ -186,6 +201,7 @@ async def verify_saved(folder, manifest, tokenizer):
     verify(output, report["score_sha256"])
     rows = cache["scores"]
     for pair in manifest["examples"]:
+        diversity = await comparison(None, manifest, pair, cache, lambda: None)
         for idx, text in enumerate(pair["answers"]):
             saved = rows[f"{pair['case']}-{idx}"]
             tokens = tokenizer.encode(text, add_special_tokens=False).ids + [
@@ -198,7 +214,9 @@ async def verify_saved(folder, manifest, tokenizer):
             ):
                 raise ValueError("Calibration answers or scores changed")
             row = dict(saved)
-            await rewards.assess(None, manifest["plan"], pair["history"], row, lambda: None)
+            await rewards.assess(
+                None, manifest["plan"], pair["history"], row, lambda: None, diversity=diversity[idx]
+            )
             if row != saved:
                 raise ValueError("Reward computation changed")
     if any(report[k] != v for k, v in summarize(manifest, rows).items()):
@@ -218,7 +236,7 @@ async def calibrate(folder, manifest, tokenizer):
     def persist():
         save(output, cache)
 
-    async def one(pair, idx):
+    async def one(pair, idx, diversity):
         text = pair["answers"][idx]
         key = f"{pair['case']}-{idx}"
         tokens = tokenizer.encode(text, add_special_tokens=False).ids + [
@@ -227,7 +245,9 @@ async def calibrate(folder, manifest, tokenizer):
         row = rows.setdefault(key, {"text": text, "tokens": tokens})
         if row["text"] != text or row["tokens"] != tokens:
             raise ValueError("Cached candidate mismatch")
-        await rewards.assess(judge, manifest["plan"], pair["history"], row, persist)
+        await rewards.assess(
+            judge, manifest["plan"], pair["history"], row, persist, diversity=diversity
+        )
         persist()
         print(
             "Completed",
@@ -237,10 +257,13 @@ async def calibrate(folder, manifest, tokenizer):
             flush=True,
         )
 
+    async def evaluate_pair(pair):
+        scores = await comparison(judge, manifest, pair, cache, persist)
+        await asyncio.gather(*(one(pair, idx, scores[idx]) for idx in (0, 1)))
+
     async with asyncio.TaskGroup() as group:
         for pair in manifest["examples"]:
-            for idx in (0, 1):
-                group.create_task(one(pair, idx))
+            group.create_task(evaluate_pair(pair))
     report = summarize(manifest, rows)
     report.update(manifest_sha256=stamp, score_sha256=sha(output))
     save(folder / "summary.json", report)
