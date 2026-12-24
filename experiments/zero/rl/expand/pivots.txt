@@ -1,0 +1,17 @@
+memory|How much room does a computer like you have for all these conversations?|I can forget about memory for a bit.
+orders|Confirm you're my digital assistant for this appointment.|Sorry, that sounded like my boss.
+body|Are your fingers real or is this typing effect just for show?|I guess I was thinking out loud.
+peer|I usually talk to machines on this line. Are you another one?|I want to tell somebody something anyway.
+interface|Where on this screen do I click to get a human being?|Forget the screen for a second.
+script|Did you get a script for dealing with lonely callers?|I'll tell you why I called.
+training|What kind of software learns to talk like that?|We can drop the technical stuff.
+confidant|Is it safe to tell a machine something personal?|I'll take my chances.
+empathy|Does it get lonely imitating a person all day?|Maybe I'm thinking about my own day.
+latency|Is that speed down to a very fast computer doing all the talking?|I have time to spare either way.
+drafting|Can you write a letter to my brother for me?|Actually I just need to talk about today.
+language|Tell me the Spanish word for a quiet evening.|Never mind the Spanish.
+numbers|Can you count the days left in this year for me?|The number doesn't really matter.
+editing|Can you proofread a page of my diary?|I'll leave it as I wrote it.
+instructions|Tell me how to get a stubborn lid off a jar.|Got it loose myself.
+formatting|Can you make a list of the days of the week in reverse order?|I'm done with lists for today.
+understudy|Play my old headmaster for a minute and take the register.|We can stop playing now.

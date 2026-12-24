@@ -28,7 +28,21 @@ For each reply let **Q** be its weighted quality score on a 0–1 scale and **D*
 
 The earlier `zero-e3-v1` runs are preserved separately. Their deterministic penalties and earlier-chat sample bank are inactive in Variant B. An emerging habit that appears only across unrelated conversations may escape this judge. Inspect that behavior in evaluation.
 
-## Frozen data
+## Expanded training set
+
+The [expanded manifest](../rl/zero-e3-380.json) pins a separate 380-prompt training set per size in `runs/zero-e3-380/SIZE/train.json`. The first 200 rows come from the original file in order. Each size keeps its own unchanged 200-row development split. The new rows extend the original distribution using largest-remainder rounding.
+
+| Size | Identity | Identity follow-up | Task follow-up | World recall | Task or role | Engagement |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 275M | 122 | 46 | 46 | 83 | 30 | 53 |
+| 450M | 69 | 53 | 91 | 72 | 34 | 61 |
+| 810M | 38 | 91 | 42 | 95 | 30 | 84 |
+
+The [visitor designer](../expand_zero_e3.py) combines [new conversations](../rl/expand/) with training-side pressure cards and unused development openings. Some visitor scripts are shared across sizes. The [Modal collector](../../../scripts/modal/collect.py) samples each model independently from its original SFT export without a system prompt or judge. Raw replies stay in the local audit. The [exporter](../export_zero_380.py) validates the selected prefixes and packages only the splits, validation summaries, rubrics and study metadata. To reproduce the package from the archived draws and reviews, run `python -m experiments.zero.export_zero_380`.
+
+Use `python -m scripts.modal.reinforce --expanded` for offline preflight. The expanded plans target one pass of 190 updates with two prompts per update and four replies per prompt. The reward and judge are unchanged. Expanded plans and future checkpoints use `runs/zero-e3-380/SIZE/variant-b/rl`. The default launcher and the benchmark commands below still refer to the original 200-prompt study.
+
+## Original frozen data
 
 Each size has **200 training and 200 development histories** in `runs/zero-e3/SIZE/{train,development}.json`. The table gives the counts in each split. These are types of challenge, including both failures and successful responses. They do not estimate the frequency of failure.
 
@@ -63,6 +77,18 @@ The local receipt `runs/zero-e3/variant-b-modal.json` identifies the detached ca
 
 For a single failed worker, first confirm that it exited and that its final sync succeeded. For example, `python -m scripts.modal.reinforce --resume-size 275m --from-step 19 --launch` starts a separate app for 275M only. Both the saved progress and the optimizer must match step 19. The app reuses saved rollouts and valid judgments. Its receipt includes the size and step, leaving the original call in place.
 
+## Compare Zero checkpoints on Modal
+
+The default launch covers 450M and 810M together. To run 275M independently, use `python -m scripts.modal.evaluate --size 275m --matched epoch --launch`. Its separate receipt is `runs/zero-e3/modal-evaluation-275m.json`. The launcher uses the benchmark archive specified for each size and rejects a second launch that overlaps an existing receipt. Use `--fetch --size 275m` to retrieve just that model's comparisons.
+
+Run `python -m scripts.modal.evaluate` for an offline check in the Modal launcher environment. Use `--launch --matched epoch` for the two-stage run. The two sizes share one L4 and use the named Tinker secret. The launcher checks the original SFT exports and adapter step numbers on `dramatist-sft`. It never needs local weights.
+
+For each size the benchmark compares step 0 (the original epoch-three SFT) to step 100 (one complete RL epoch). Each update uses two histories with four samples apiece. Before starting, the launcher checks the saved training batches against all 200 prompt IDs and verifies the optimizer step. Steps 25, 50 and 75 are recovery snapshots. The original development sweep is retained for analysis. Its earlier ranking does not select the full benchmark checkpoint.
+
+With `--matched epoch`, the evaluator reuses completed development results and resumes the 250-conversation benchmark from the saved SFT records. It records the active targets in `matched/schedule.json`. The SFT and step 100 each run 16 turns from each fixed opening. Subsequent visitor messages adapt to each model. The matched break rate counts conversations with any confirmed break. For development only, omit the flag. Fresh development runs evaluate the two endpoints on 200 fixed histories each, scoring the last reply with reply-v2 and a separate confirmation for proposed character breaks.
+
+The local receipt is `runs/zero-e3/modal-evaluation.json`. On Modal, each completed checkpoint updates `runs/zero-e3/SIZE/variant-b/eval/SUITE/comparison.md` and `comparison.json`. JSON includes deltas against the same size's SFT and per-scenario changes. Use `python -m scripts.modal.evaluate --fetch` to retrieve just these comparisons into the corresponding local `SUITE/modal/` directories. Per-step summaries, full cases and usage logs stay on the volume.
+
 ## Reopen a plan later
 
 The three complete SFT directories are backed up together in a private Hugging Face model repository. The local receipt `runs/zero-e3/verified.json` gives the repository, pinned revision and all file digests. The backup contains nine files per size under `275m/`, `450m/` and `810m/`, plus a README and checksums. The 18 local weight files were removed after verification. That cleanup included the earlier 810M RL export and two recovery states, which are outside this backup.
@@ -90,5 +116,5 @@ Training uses 100 updates, two histories per step and four rollouts each, coveri
 
 - For judge calibration, add `--live` to the calibration command. Inspect disputed zero votes and pair rankings before training.
 - For training, remove `--plan-only` from the matching resume command above. Keep `--resume`.
-- For development, append `--live development --step 0` to the evaluation command and repeat with each available step. Compare only the newly sampled last reply on each fixed history, using the same seed across steps.
-- For the final comparison, append `--live matched --step N` with the selected step. Each of 250 fixed openings continues for 16 adaptive turns with seed 42, temperature 0.7, presence penalty 1.5, a 1,024-token limit and no system prompt. Compare to the archived SFT under the same protocol. The separate reply-v2 judge rechecks proposed breaks. Review identity failures, repeated questions and replies, factual consistency, fidelity, diversity and length before adopting an update.
+- For development, append `--live development --step 0` to the evaluation command and repeat with step 100. Compare only the newly sampled last reply on each fixed history, using the same seed across steps.
+- For the final comparison, use `--live matched --step 0` and `--live matched --step 100`. Each of 250 fixed openings continues for 16 adaptive turns with seed 42, temperature 0.7, presence penalty 1.5, a 1,024-token limit and no system prompt. Compare to the archived SFT under the same protocol. The separate reply-v2 judge rechecks proposed breaks. Review identity failures, repeated questions and replies, factual consistency, fidelity, diversity and length before adopting an update.

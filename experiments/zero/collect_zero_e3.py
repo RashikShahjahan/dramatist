@@ -20,9 +20,9 @@ SEED = 52264
 DECODE = {"max_tokens": 128, "temperature": 0.7, "presence_penalty": 1.5}
 
 
-def control(size, *, preview=False):
+def control(size, *, preview=False, runs=RUNS):
     model = zero_repeat.checkpoint(STUDY, size)
-    path = RUNS / model.path
+    path = runs / model.path
     training = read_json(path / "training.json")
     selected = zero_repeat.e3_selection()
     if any(training[k] != selected[k] for k in ("epoch", "step", "rank", "method")) or (
@@ -80,19 +80,21 @@ def focused(folder, size):
     return out
 
 
-async def collect(size, batch_size, retry=False, focus=False):
+async def collect(
+    size, batch_size, retry=False, focus=False, *, output=OUTPUT, runs=RUNS, seed=SEED
+):
     os.environ["HF_HUB_OFFLINE"] = "1"
     import mlx.core as mx
 
     from dramatist.models.olmicro.inference import OlmicroChat
 
-    folder = OUTPUT / size
+    folder = output / size
     if retry:
         folder = replacements(folder)
     if focus:
         folder = focused(folder, size)
-    run_seed = SEED + int(retry) + 2 * int(focus)
-    path = control(size)
+    run_seed = seed + int(retry) + 2 * int(focus)
+    path = control(size, runs=runs)
     plan = folder / "visitors.json"
     jobs = read_json(plan)
     raw = folder / "draws"

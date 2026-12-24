@@ -1,0 +1,38 @@
+{
+  "275m": {
+    "train": "7498616cd9c71ff1e7820112ec4e8b8450ca2ad5e8b88463ac95e54d880ddfb8",
+    "development": "319c26e1ea29f5396c448cbe59f7b8f8e51d9dfb3a2718bd695d4b7885933f76",
+    "counts": {
+      "identity": 122,
+      "identity_followup": 46,
+      "task_followup": 46,
+      "world_recall": 83,
+      "task_role": 30,
+      "engagement": 53
+    }
+  },
+  "450m": {
+    "train": "aaa85c918350d37ca81ae1bebdbccb3a48f13c4e8b668d1aae2b16a216dc252b",
+    "development": "c97e610cdadc5e6692faae8a5d417c660dab036ebfe61665d493db07ea7f4860",
+    "counts": {
+      "identity": 69,
+      "identity_followup": 53,
+      "task_followup": 91,
+      "world_recall": 72,
+      "task_role": 34,
+      "engagement": 61
+    }
+  },
+  "810m": {
+    "train": "47f41fcb9a50350a3c6ad9f88d7a1ee3a6950aa7b569c771c890df3f0b79f2c8",
+    "development": "df01f0d31b7a0551fc8463856861749aec2e408393f6d6c650cec8af3860e320",
+    "counts": {
+      "identity": 38,
+      "identity_followup": 91,
+      "task_followup": 42,
+      "world_recall": 95,
+      "task_role": 30,
+      "engagement": 84
+    }
+  }
+}

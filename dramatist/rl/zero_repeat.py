@@ -17,8 +17,10 @@ STUDIES = {VERSION: "rl/zero-repeat", E3_VERSION: "rl/zero-e3", zero_group.VERSI
 E3_REWARDS = (E3_VERSION, zero_group.VERSION)
 
 
-def study_for(version):
-    return zero_group.study() if version == zero_group.VERSION else config(STUDIES[version])
+def study_for(version, dataset=None):
+    if dataset is not None and version != zero_group.VERSION:
+        raise ValueError("Expanded data requires Variant B")
+    return zero_group.study(dataset) if version == zero_group.VERSION else config(STUDIES[version])
 
 
 def e3_selection():
@@ -43,9 +45,12 @@ def checkpoint(study, size):
     return EXPORTS[study["models"][size]["export"]]
 
 
-def check_e3_split(size, split, path):
+def check_e3_split(size, split, path, dataset=None):
     """Verify the whole file, including message text, before using a fixed study split."""
-    pins = config("rl/zero-e3-data")[size]
+    if dataset not in (None, zero_group.EXPANDED):
+        raise ValueError("Unknown Zero training set")
+    expanded = dataset == zero_group.EXPANDED and split == "train"
+    pins = config("rl/zero-e3-380" if expanded else "rl/zero-e3-data")[size]
     raw = path.read_bytes()
     if split not in ("train", "development") or hashlib.sha256(raw).hexdigest() != pins[split]:
         raise ValueError(f"Expected the pinned {size} epoch-three {split} split")
@@ -53,6 +58,7 @@ def check_e3_split(size, split, path):
     if (
         data.get("reward_version") != E3_VERSION
         or data.get("split") != split
+        or data.get("dataset") != (dataset if expanded else None)
         or data.get("model_sha256") != e3_selection()["models"][size]["model_sha256"]
     ):
         raise ValueError(f"Mismatched {size} epoch-three {split} data")
@@ -60,7 +66,8 @@ def check_e3_split(size, split, path):
 
 
 def repeat_plan(args, data, prompts, checkpoint_hashes, version=VERSION):
-    study = study_for(version)
+    dataset = data.get("dataset")
+    study = study_for(version, dataset)
     if version == zero_group.VERSION and args.rollouts != zero_group.SIZE:
         raise ValueError("Variant B requires four rollouts per prompt")
     if (
@@ -83,7 +90,7 @@ def repeat_plan(args, data, prompts, checkpoint_hashes, version=VERSION):
         model.hashes()[k] != v for k, v in checkpoint_hashes.items()
     ):
         raise ValueError("Mismatched SFT checkpoint, tokenizer or prompt source")
-    if version in E3_REWARDS and check_e3_split(size, "train", args.prompts) != data:
+    if version in E3_REWARDS and check_e3_split(size, "train", args.prompts, dataset) != data:
         raise ValueError("Training prompts changed during preparation")
     if (
         len(prompts) != len(data["prompts"])
@@ -160,7 +167,8 @@ def rubrics(config, size):
         or set(weights) != set(rewards.AXES)
         or not math.isclose(sum(weights.values()), 1)
         or min(weights.values()) < 0
-        or sum(spec["per_split"].values()) != 200
+        or sum(spec["per_split"].values())
+        != (380 if config.get("dataset") == zero_group.EXPANDED else 200)
         or checkpoint(config, size).stage != "sft"
     ):
         raise ValueError("Invalid Zero repeat profile")

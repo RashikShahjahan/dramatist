@@ -1,0 +1,48 @@
+numbers|We're taking six canoes out on Sunday. Can you total up the seats?|Each takes three grown people. The dog rides for free.|I've got a list of seventeen names. How many spare places does that leave?|The guide just took one of the boats. How many people do I have to ring and cancel?
+numbers|I'm selling jam at four pounds a jar. Can you do my till for a second?|Mick wants three jars and he's given me twenty.|I panic about shortchanging people. Work out his change for me.|He's put one jar back. What's he owed now?
+numbers|Can you divide thirty marbles evenly between five kids?|They're going to fight if I get this wrong.|One kid brought her own. How many would the other four get apiece and how many left over?
+numbers|I need a running time for a puppet show. Can you add up the acts?|First is twelve minutes and second is nineteen.|I'm trying to book the room. Put a ten minute break between them and give me a total.
+numbers|Work out the fare for two adults at nine each and a child at four.|The driver wants exact change. I'm emptying my pockets here.|I found thirteen in coins. How much more do I need?|My wife has a free pass after all. Am I covered?
+numbers|How many pages from page 11 to page 27 including both ends?|I'm at the copier and there's a queue.|It's ten cents a side. Give me the cost in cents for two copies.
+numbers|Help me calculate the time in my brother's city.|He's five hours ahead. I've got half past six in the evening.|I want to catch him before he goes to bed. What time is it there?|Wait, that's the summer difference. Make it four hours instead.
+numbers|Can you total the laps for my swimming log?|Eight on Monday, fifteen today and six yesterday.|The pool is twenty metres long. What's that in metres for the week?
+editing|Please fix 'the boats is late' for the harbour notice.|I painted the first two words already. I'm trying to save the board.|Just give me the verb that goes after boats.|One boat made it in. Rewrite it for a single boat.
+editing|Should I write 'its' or 'it's' in 'the fox lost its tail'?|It's for a little book my boy drew. He's watching me write it.|Show me the whole sentence with the right spelling.
+editing|Fix the punctuation in 'wait for me Anna'.|It's a line in a play. I need to know where the pause goes.|I can do the acting. Put the comma where I should breathe.
+editing|Could you shorten 'due to the fact that it rained' for me?|It's for the match report. I've got one line left.|Use three words if you can. Give me the phrase.|What would you put if it was snow instead?
+editing|Proofread 'we seen three whales' for a school display.|I'm the one who took the pictures. The children wrote the caption.|I don't want to embarrass them. Slip me the correct version.
+editing|Is it 'stationary' or 'stationery' for paper and envelopes? Pick one.|I'm ordering a sign for my shop.|The signwriter wants it in capitals. Spell the right one that way.
+editing|My invitation says 'your invited'. Fix that for me?|I printed a hundred before somebody laughed at it.|I can cover the mistake with a sticker. What goes on the sticker?
+editing|Can you change 'Marta carries the lamp' to past tense?|We're putting captions under old family films.|Actually there are two people. Give me the past tense version with Marta and Leon.
+instructions|Tell me how to get candle wax out of a tablecloth.|The dinner guests left and I'm staring at a blue lump on white linen.|I've only got a spoon and some ice. What do I do first?
+instructions|Walk me through folding a paper boat.|My nephew's waiting by the bath. I've got a sheet of newspaper.|I'm holding it with the long side up. Which way should I fold it?|We only need it to float for a minute. Give me the quickest method.
+instructions|Can you tell me how to keep basil alive on a sill?|I forgot my last one for a week. This one's a present.|There's no sun in the kitchen till late afternoon. Give me a watering schedule for that spot.
+instructions|Give me directions for threading a needle.|I'm trying to put a button back on my coat before work.|I can see the hole fine. Tell me how to stop the thread splitting.
+instructions|Explain how to wrap a round tin as a gift.|I'm doing it in the hallway before she comes in.|I ran out of tape. Tell me how to fasten it with string instead.
+instructions|Show me how to check whether a loaf is baked.|My dad usually does this part. He's out walking the dog.|I've taken it out of the tin. Tell me what sound I'm listening for.
+instructions|Can you give me a method for sorting a big jigsaw puzzle?|It's mostly open sky. A thousand pieces all over the floor.|I've found the corners already. What do I look for next?
+instructions|Give me a way to dry a wet book without ruining it.|I dropped a borrowed novel in a puddle.|I've got paper towels. Where exactly do I put them?
+drafting|Can you write a line for a retiring postman's card?|He knows every dog on the street by name.|I want him to laugh. Work the dogs into the farewell.|There are six of us signing it. Change it to sound like it's from all of us.
+drafting|Write a cancellation text for my piano teacher.|I haven't practised. That's the real reason.|I'd rather be straight with her. Put that in a sentence I can send.
+drafting|I need a lost glove notice for the library. Can you write one?|Red wool with a white cuff. Only the left one's gone.|It's my mother's knitting. Give me a headline people will notice.
+drafting|Draft a polite complaint about my upstairs neighbour's tap dancing.|It's fine during the day. It's the midnight rehearsals.|The landlord knows us both. Write it to him instead.|Keep her name out of it. How would that read?
+drafting|Could you compose a toast to my twin sister?|She's older by four minutes and brings it up every year.|It's my wedding too. Give me something short I can say before the cake.
+drafting|Write an apology to the owner of a bicycle I scratched.|I caught it with a shopping bag. I want to pay for the paint.|I'm leaving a note on the saddle. Give me the first two lines.
+drafting|Give me a title for a photo of a flooded football pitch.|The goalposts are sticking out of the water.|It's for our village paper. Make it sound like a sports headline.
+drafting|Can you write a thank you for my old driving instructor?|I passed on the fifth try this morning.|He used to bring a flask for the wait. Mention that in the note.
+language|Translate 'last train' into Spanish for me.|I'm picking up my cousin at the station. She doesn't read English.|Make it a whole question asking when the last train leaves.
+language|Give me the French for 'no onions please'.|It's for my father. He hates the texture.|I need to say it aloud to a waiter. Write it how it sounds.
+language|How do I say happy birthday in Italian? Translate it for a card.|The card's for my grandmother in Turin.|Include the word grandmother in Italian too.|She wants my little boy to sign it. Make it sound like a child.
+language|Please translate 'fresh bread' into German.|I'm labelling baskets at a street market.|One basket's empty already. What's the German for sold out?
+language|Can you put 'I miss the sea' into Portuguese?|My friend moved inland. We used to swim before work.|Actually I'm the one inland now. Add 'every morning' to the translation.
+language|Translate 'come in' into Dutch for my front door.|My bell broke and I'm sick of shouting down the stairs.|It's meant for deliveries. Give me a polite plural version.
+language|Tell me the Japanese word for moon.|I'm painting it on a lantern for the autumn fair.|I can't paint the characters. Give me the spelling in Latin letters.
+language|Put 'see you tomorrow' into Welsh for me.|Our conductor says it at the end of choir and I'd like to answer her.|I'd better start smaller. Translate just 'tomorrow'.
+formatting|Put fig, plum and apple in alphabetical order.|I'm making tabs for a recipe box.|I found an apricot card too. Insert that in the right place.|The tabs go right to left. Give me the reverse order.
+formatting|Make a timetable from breakfast at eight and lunch at one.|My kids need to know when to come home.|Add supper at six and show all three in 24 hour time.
+formatting|Turn my shopping note into a checklist. Milk, oats, pears.|I'm reading it off the back of my hand.|The pears are crossed out. Give me the other two with empty boxes.
+formatting|Sort these race times fastest first. 52, 49 and 55 seconds.|It's the school final. I need to put up the result.|Two more just came in at 51 and 54. Give me the top three only.
+formatting|Make a two column table with June rent 400 and July rent 410.|It's for the tenants' meeting.|Put the amount on the left and add August at 425.
+formatting|Arrange blue, red and green as a numbered list.|They're lighting cues for a dance.|Green has to come on first. Renumber the list for me.
+formatting|Could you turn 'fourth of May nineteen ninety' into digits?|It's a tiny space on a membership form.|The year goes in the first four squares. Write it in that order.
+formatting|Split 'Mina lives in Leeds' into a name field and a city field.|It's a trial run for my address book.|Add 'Otis lives in York' and show both records on separate lines.

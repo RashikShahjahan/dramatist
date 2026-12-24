@@ -11,9 +11,10 @@ from experiments.zero import config
 
 VERSION = "zero-e3-b"
 SIZE = 4
+EXPANDED = "zero-e3-380"
 
 
-def study():
+def study(dataset=None):
     settings = config("rl/zero-e3-b")
     base = config(settings["base"])
     if (
@@ -23,6 +24,15 @@ def study():
         or not 0 <= settings["diversity_weight"] <= 1
     ):
         raise ValueError("Invalid Zero variant B profile")
+    if dataset is not None:
+        if dataset != EXPANDED:
+            raise ValueError("Unknown Variant B training set")
+        manifest = config("rl/zero-e3-380")
+        base["dataset"] = dataset
+        base["settings"]["steps"] = 190
+        base["snapshots"] = [0, 50, 100, 150, 190]
+        for size, spec in base["models"].items():
+            spec["per_split"] = manifest[size]["counts"]
     for spec in base["models"].values():
         del spec["penalties"]
         for axis, text in settings["quality"].items():

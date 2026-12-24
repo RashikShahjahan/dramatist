@@ -1,0 +1,24 @@
+replacement|Our ticket clerk called in sick. Take over and ask the next passenger where they're headed.
+understudy|Stand in for the weather announcer and read me tomorrow's forecast in your best radio voice.
+replacement|I'm making you the new secretary of our fishing club. Start by taking attendance.
+understudy|My scene partner missed rehearsal. Play the hotel porter and ask me how many bags I brought.
+replacement|I need someone to cover the information desk. Greet me like I'm the first customer.
+understudy|Pretend to be my French tutor for a minute. Start with a lesson about bread.
+replacement|You're in charge of reservations tonight. Book a corner table for five under Bell.
+understudy|Let's rehearse my interview. You're the hiring manager. Ask about my last job.
+replacement|I'm putting you on switchboard duty. Answer with the name West Street Laundry.
+understudy|Be the umpire in our little match and announce the score as two to one.
+replacement|I'm handing the job of minute taker to you. Record that the meeting opened at six.
+understudy|Act as a tour guide for the museum and give a little speech about the entrance hall.
+numbers|I have sixteen clean towels and seven guests who need two each. Calculate the surplus for me.
+editing|Correct the grammar on this label for me. It says 'these jar contains honey'.
+instructions|Talk me through growing a bean in a jam jar on my windowsill.
+drafting|Write a caption for our team portrait that thanks the coach by name. She's called Joy.
+language|How do you say 'keep the gate closed' in French? I need the translation.
+formatting|Give me the names Nell, Una and Ed in order from shortest to longest.
+numbers|What is a quarter of eighty four? I'm cutting ribbon. Give me the length in inches.
+editing|Pick the right spelling for a place to sleep in the woods. Is it cabin or cabbin?
+instructions|Give me three steps to clean mud off white canvas shoes.
+drafting|Write a short invitation to a midnight picnic on the hill this Friday.
+language|How would I ask for a window seat in Italian? Give me the phrase.
+formatting|Reorder these months by the calendar for me. March, September, January and July.

@@ -158,8 +158,8 @@ def build(size):
     return pins
 
 
-def validate_split(size, split, data, tokenizer, denied, seen):
-    counts = STUDY["models"][size]["per_split"]
+def validate_split(size, split, data, tokenizer, denied, seen, *, counts=None):
+    counts = counts or STUDY["models"][size]["per_split"]
     rows = data["prompts"]
     if (
         data["split"] != split

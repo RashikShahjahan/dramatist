@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from dramatist.common.records import digest
 
 ROOT = Path("runs/zero-e3")
+ROOT_380 = Path("runs/zero-e3-380")
 SIZES = ("275m", "450m", "810m")
 
 
@@ -23,16 +24,18 @@ def fingerprint(plan):
     return hashlib.sha256(json.dumps(portable, sort_keys=True).encode()).hexdigest()
 
 
-def preflight(sizes=SIZES):
+def preflight(sizes=SIZES, *, expanded=False):
     from dramatist.common.profiles import ROOT as project
     from dramatist.common.profiles import hashes, read_json
     from dramatist.rl import inkling, zero_group, zero_repeat
 
-    study = zero_group.study()
+    root = ROOT_380 if expanded else ROOT
+    dataset = zero_group.EXPANDED if expanded else None
+    study = zero_group.study(dataset)
     expected = {}
     for size in sizes:
-        data = zero_repeat.check_e3_split(size, "train", ROOT / size / "train.json")
-        plan = read_json(ROOT / size / "variant-b/rl/plan.json")
+        data = zero_repeat.check_e3_split(size, "train", root / size / "train.json", dataset)
+        plan = read_json(root / size / "variant-b/rl/plan.json")
         frozen = zero_repeat.make_plan(study, size)
         pins = zero_repeat.checkpoint(study, size).hashes()
         if (
@@ -42,8 +45,8 @@ def preflight(sizes=SIZES):
             or plan["model_sha256"]
             != {k: pins[k] for k in ("config.json", "tokenizer.json", "model.safetensors")}
             or plan["character_sha256"] != hashes(project / "characters" / study["character"])
-            or plan["prompts_sha256"] != digest(ROOT / size / "train.json")
-            or len(data["prompts"]) != 200
+            or plan["prompts_sha256"] != digest(root / size / "train.json")
+            or len(data["prompts"]) != sum(study["models"][size]["per_split"].values())
         ):
             raise ValueError(f"{size} plan does not match the frozen study")
         expected[size] = fingerprint(plan)
@@ -60,7 +63,8 @@ def check_resume(vault, step):
         raise ValueError("Progress changed since the requested checkpoint")
 
 
-async def worker(size, expected, resume_step="0"):
+async def worker(size, expected, resume_step="0", count="200"):
+    root = ROOT_380 if count == "380" else ROOT
     from dramatist.common.profiles import read_json
     from dramatist.common.records import save
     from dramatist.rl import inkling, modal_scan, trainer, zero_group, zero_repeat
@@ -75,7 +79,7 @@ async def worker(size, expected, resume_step="0"):
     if any(meta.get(k) != v for k, v in required.items()):
         raise ValueError(f"Unexpected original SFT metadata for {size}")
 
-    vault = Path("/outputs") / ROOT / size / "variant-b/rl"
+    vault = Path("/outputs") / root / size / "variant-b/rl"
     scratch = Path("/tmp") / f"variant-b-{size}"
     resume_step = int(resume_step)
     if resume_step:
@@ -100,9 +104,9 @@ async def worker(size, expected, resume_step="0"):
             snapshots[-1].unlink()
             snapshots[-1].hardlink_to(latest)
     args = SimpleNamespace(
-        **zero_group.study()["settings"],
+        **zero_group.study(zero_group.EXPANDED if count == "380" else None)["settings"],
         model=model,
-        prompts=ROOT / size / "train.json",
+        prompts=root / size / "train.json",
         output=scratch,
         resume=(scratch / "plan.json").exists(),
         plan_only=False,
@@ -172,21 +176,8 @@ async def worker(size, expected, resume_step="0"):
     print(size, "complete", sha)
 
 
-def launch(expected, resume_step=0):
-    import modal
-
-    suffix = ""
-    if resume_step:
-        if len(expected) != 1 or resume_step < 1:
-            raise ValueError("Isolated recovery requires one size and a positive step")
-        suffix = f"-{next(iter(expected))}-from-{resume_step}"
-    receipt = ROOT / f"variant-b-modal{suffix}.json"
-    if receipt.exists():
-        raise RuntimeError(f"Check the existing call in {receipt} before resubmitting")
-    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    secret = modal.Secret.from_name("dramatist-tinker", required_keys=["TINKER_API_KEY"])
-    app = modal.App("dramatist-zero-e3-b" + suffix)
-    volume = modal.Volume.from_name("dramatist-sft")
+def modal_image(modal):
+    """Shared Modal runtime for training and evaluating the original Zero exports."""
     project = tomllib.loads(Path("pyproject.toml").read_text())["project"]
     extras = project["optional-dependencies"]
     deps = [
@@ -227,8 +218,28 @@ def launch(expected, resume_step=0):
         image = image.add_local_dir(
             folder, "/code/" + folder, ignore=lambda p: p.suffix not in {".json", ".md"}
         )
+    return image
+
+
+def launch(expected, resume_step=0, *, expanded=False):
+    import modal
+
+    root = ROOT_380 if expanded else ROOT
+    suffix = "-380" if expanded else ""
+    if resume_step:
+        if len(expected) != 1 or resume_step < 1:
+            raise ValueError("Isolated recovery requires one size and a positive step")
+        suffix += f"-{next(iter(expected))}-from-{resume_step}"
+    receipt = root / f"variant-b-modal{suffix}.json"
+    if receipt.exists():
+        raise RuntimeError(f"Check the existing call in {receipt} before resubmitting")
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    secret = modal.Secret.from_name("dramatist-tinker", required_keys=["TINKER_API_KEY"])
+    app = modal.App("dramatist-zero-e3-b" + suffix)
+    volume = modal.Volume.from_name("dramatist-sft")
+    image = modal_image(modal)
     for size in expected:
-        path = ROOT / size / "train.json"
+        path = root / size / "train.json"
         image = image.add_local_file(path, f"/code/{path}")
 
     @app.function(
@@ -270,6 +281,7 @@ def launch(expected, resume_step=0):
                         size,
                         pin,
                         str(from_step),
+                        "380" if expanded else "200",
                     ],
                     env=env,
                     cwd="/code",
@@ -311,6 +323,9 @@ if __name__ == "__main__":
         asyncio.run(worker(*sys.argv[2:]))
     else:
         parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument(
+            "--expanded", action="store_true", help="Use the separate 380-prompt study"
+        )
         parser.add_argument("--launch", action="store_true", help="Start paid GPU training")
         parser.add_argument("--resume-size", choices=SIZES, help="Recover only this stopped worker")
         parser.add_argument("--from-step", type=int, help="Require this exact saved optimizer step")
@@ -319,6 +334,8 @@ if __name__ == "__main__":
             args.from_step is not None and args.from_step < 1
         ):
             parser.error("Use --resume-size and a positive --from-step together")
-        plans = preflight((args.resume_size,) if args.resume_size else SIZES)
+        plans = preflight(
+            (args.resume_size,) if args.resume_size else SIZES, expanded=args.expanded
+        )
         if args.launch:
-            launch(plans, args.from_step or 0)
+            launch(plans, args.from_step or 0, expanded=args.expanded)

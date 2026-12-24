@@ -68,7 +68,11 @@ def main():
         saved = read_json(args.output / "plan.json") if args.resume else {}
         version = args.reward_version or saved.get("reward", {}).get("version")
         if version in zero_repeat.STUDIES:
-            study = saved if args.resume else zero_repeat.study_for(version)
+            study = (
+                saved
+                if args.resume
+                else zero_repeat.study_for(version, read_json(args.prompts).get("dataset"))
+            )
             defaults = {key: study["settings"][key] for key in defaults}
         for key, value in defaults.items():
             if not hasattr(args, key):
