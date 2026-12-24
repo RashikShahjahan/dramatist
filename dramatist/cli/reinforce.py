@@ -4,14 +4,17 @@ import argparse
 import asyncio
 import hashlib
 import math
+from collections import Counter
 from pathlib import Path
 
 import httpx2 as httpx
 from tokenizers import Tokenizer
 
+from dramatist.chat.zero import EXPORTS
 from dramatist.common.endpoints import ROUTER, Endpoint
 from dramatist.common.profiles import config, hashes, read_json, resolve
 from dramatist.common.records import save
+from dramatist.rl import inkling, zero_repeat
 from dramatist.rl.harvest import prepare
 from dramatist.rl.rewards import reward_plan
 
@@ -19,6 +22,42 @@ from dramatist.rl.rewards import reward_plan
 def digest(path):
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def repeat_plan(args, data, prompts, checkpoint):
+    study = config("rl/zero-repeat")
+    if (
+        study["judge"] != inkling.MODEL
+        or args.judge not in (None, inkling.MODEL)
+        or getattr(args, "judge_url", None) not in (None, inkling.URL)
+    ):
+        raise ValueError("Zero repeat requires the free native Tinker judge")
+    args.judge, args.judge_url = inkling.MODEL, inkling.URL
+    if data["character"] != study["character"] or data.get("split") != "train":
+        raise ValueError("Only the Zero repeat training split is eligible")
+    for size, spec in study["models"].items():
+        model = EXPORTS[spec["export"]]
+        if model.sha256 == checkpoint["model.safetensors"]:
+            break
+    else:
+        raise ValueError("Expected pinned Zero SFT weights")
+    if data.get("model_sha256") != model.sha256 or any(
+        model.hashes()[k] != v for k, v in checkpoint.items()
+    ):
+        raise ValueError("Mismatched SFT checkpoint, tokenizer or prompt source")
+    if (
+        len(prompts) != len(data["prompts"])
+        or len({p["case"] for p in prompts}) != len(prompts)
+        or Counter(p["kind"] for p in prompts) != spec["per_split"]
+        or any(
+            p["messages"] != raw["messages"]
+            for p, raw in zip(prompts, data["prompts"], strict=True)
+        )
+    ):
+        raise ValueError(
+            "Expected all distinct, untrimmed Zero repeat training histories with the planned quotas"
+        )
+    return zero_repeat.make_plan(study, size)
 
 
 def setup(args):
@@ -43,16 +82,27 @@ def setup(args):
     prompts = prepare(data, tok, args.max_prompt_tokens)
     manifest = args.output / "plan.json"
     previous = read_json(manifest) if args.resume else None
+    version = getattr(args, "reward_version", None)
+    if previous is not None and version is None:
+        version = previous.get("reward", {}).get("version", "v1")
     settings = previous["settings"] if previous is not None else config("rl/default")
+    if version == zero_repeat.VERSION and previous is None:
+        settings = config("rl/zero-repeat")["settings"]
     for key in ("learning_rate", "beta"):
         if not hasattr(args, key):
             setattr(args, key, settings[key])
     if not (0 < args.learning_rate < math.inf and 0 <= args.beta < math.inf):
         raise ValueError("Invalid learning rate or KL coefficient")
-    version = getattr(args, "reward_version", None)
-    if previous is not None and version is None:
-        version = previous.get("reward", {}).get("version", "v1")
-    reward = reward_plan(character, version)
+    checkpoint = {
+        name: digest(model / name)
+        for name in ("model.safetensors", "config.json", "tokenizer.json")
+    }
+    if version == zero_repeat.VERSION:
+        reward = repeat_plan(args, data, prompts, checkpoint)
+    else:
+        if hasattr(args, "judge_url") and args.judge_url is None:
+            args.judge_url = ROUTER
+        reward = reward_plan(character, version)
     version = reward.get("reward", {}).get("version", "v1")
     if args.judge is None:
         if previous is not None:
@@ -75,10 +125,7 @@ def setup(args):
         "model": str(model.resolve()),
         "prompts": str(args.prompts.resolve()),
         "prompts_sha256": digest(args.prompts),
-        "model_sha256": {
-            name: digest(model / name)
-            for name in ("model.safetensors", "config.json", "tokenizer.json")
-        },
+        "model_sha256": checkpoint,
         **reward,
     }
     if args.resume:
@@ -104,6 +151,9 @@ def setup(args):
 async def run(args, plan, prompts, tokenizer):
     from dramatist.rl.trainer import train
 
+    if plan.get("reward", {}).get("version") == zero_repeat.VERSION:
+        judge = await inkling.InklingJudge(args.output / "usage.jsonl", args.concurrency).connect()
+        return await train(args, prompts, tokenizer, judge, plan)
     async with httpx.AsyncClient(timeout=180) as client:
         judge = Endpoint(client, args.judge_url, args.judge, "judge")
         await train(args, prompts, tokenizer, judge, plan)
@@ -116,12 +166,12 @@ def main():
     parser.add_argument("--model", required=True, type=Path, help="SFT checkpoint")
     parser.add_argument("--prompts", required=True, type=Path, help="JSON from dramatist harvest")
     parser.add_argument("--output", type=Path, required=True, help="New RL run directory")
-    parser.add_argument("--judge-url", default=ROUTER)
+    parser.add_argument("--judge-url", help="HTTP judge endpoint for standard rewards")
     parser.add_argument(
         "--reward-version",
-        choices=("mc", "mc-tuned", "mc-split", "v1", "v2"),
+        choices=("mc", "mc-tuned", "mc-split", "v1", "v2", zero_repeat.VERSION),
         help="Zero defaults to mc-split (four calls per reply). Use mc for one call. "
-        "Other profiles use v1. Resume follows the saved plan.",
+        "Other profiles use v1. zero-repeat-v1 uses the study settings and free Inkling via Tinker. Resume follows the saved plan.",
     )
     parser.add_argument("--concurrency", type=int, default=8, help="Parallel judge requests")
     parser.add_argument("--plan-only", action="store_true", help="Validate and save plan offline")
@@ -135,12 +185,12 @@ def main():
             "--" + key.replace("_", "-"),
             type=float,
             default=argparse.SUPPRESS,
-            help=f"{label}. New runs use {default:g}. Resume uses the saved value.",
+            help=f"{label}. Standard runs use {default:g}. Resume uses the saved value.",
         )
     for key, value in defaults.items():
         parser.add_argument(
             "--" + key.replace("_", "-"),
-            default=value,
+            default=argparse.SUPPRESS,
             type=type(value),
             help={
                 "batch_size": "Completions per optimizer update",
@@ -148,6 +198,17 @@ def main():
             }.get(key, key.replace("_", " ")),
         )
     args = parser.parse_args()
+    try:
+        saved = read_json(args.output / "plan.json") if args.resume else {}
+        version = args.reward_version or saved.get("reward", {}).get("version")
+        if version == zero_repeat.VERSION:
+            study = saved["settings"] if args.resume else config("rl/zero-repeat")["settings"]
+            defaults = {key: study[key] for key in defaults}
+        for key, value in defaults.items():
+            if not hasattr(args, key):
+                setattr(args, key, value)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        parser.error(str(exc))
     if (
         min(
             args.steps,

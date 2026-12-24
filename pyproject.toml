@@ -9,6 +9,9 @@ description = "Character simulation, synthetic dialogue, fine-tuning and evaluat
 requires-python = ">=3.12"
 dynamic = ["dependencies"]
 
+[project.optional-dependencies]
+inkling = ["tinker==0.43.0", "tml-renderers==0.5.2"]
+
 [project.scripts]
 dramatist = "dramatist.cli:main"
 

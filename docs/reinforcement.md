@@ -1,5 +1,8 @@
 # Reinforce a character checkpoint
 
+For the calibrated 275M Tinker reward, see the [Zero RL repeat study](zero-rl-repeat.md#live-275m-calibration).
+The commands below use the existing OpenRouter workflow.
+
 Start with an [SFT checkpoint](training.md) such as `runs/sft/epoch-3`.
 The training loop runs locally on MLX. OpenRouter receives the character reference,
 the visible conversation history and each candidate reply. Set `OPENROUTER_API_KEY`

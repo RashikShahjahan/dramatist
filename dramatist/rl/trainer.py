@@ -21,6 +21,7 @@ from dramatist.training.checkpoint import export
 from dramatist.training.optimizer import lr_factor
 from dramatist.training.tracking import rl_metrics, training_run
 
+from . import zero_repeat
 from .lora import attach_lora, merge_lora
 from .loss import advantages, log_probs, loss
 from .rewards import WEIGHTS, assess
@@ -74,10 +75,15 @@ async def collect(path, policy, tokenizer, prompts, indices, judge, plan, args, 
         save(path, batch)
 
     slots = asyncio.Semaphore(args.concurrency)
+    repeat = plan.get("reward", {}).get("version") == zero_repeat.VERSION
+    bank = zero_repeat.recent_replies(path.parent, step) if repeat else ()
 
     async def judge_one(group, row):
         async with slots:
-            await assess(judge, plan, group["prompt"]["messages"], row, lambda: save(path, batch))
+            options = {"bank": bank} if repeat else {}
+            await assess(
+                judge, plan, group["prompt"]["messages"], row, lambda: save(path, batch), **options
+            )
 
     async with asyncio.TaskGroup() as tasks:
         for group in batch["groups"]:
@@ -134,6 +140,10 @@ def gradients(policy, reference, batch, args):
         "truncated": sum(r["finish"] == "length" for r in rows),
         "tied_groups": sum(all(r["advantage"] == 0 for r in g["replies"]) for g in batch["groups"]),
     }
+    if "deductions" in rows[0]:
+        metrics["split_zero_votes"] = sum(0 < r["zero_votes"] < 4 for r in rows)
+        for key in ("within", "duplicate", "opener", "motif", "length"):
+            metrics[f"deduction_{key}"] = fmean(r["deductions"].get(key, 0) for r in rows)
     if "axis_scores" in rows[0]:
         metrics["dimensions"] = {
             key: fmean(r["axis_scores"][key] for r in rows) for key in rows[0]["axis_scores"]
@@ -147,6 +157,15 @@ def gradients(policy, reference, batch, args):
             values = [r[key] for r in ratings if r[key] is not None]
             metrics["dimensions"][key] = fmean(values) if values else None
     return tree_map(lambda g: g / tokens, grads), metrics
+
+
+def preserve_state(latest, step):
+    """Atomic replacement of latest keeps each hard-linked adapter and optimizer immutable."""
+    target = latest.with_name(f"state-{step:04d}.safetensors")
+    if not target.exists():
+        target.hardlink_to(latest)
+    elif not target.samefile(latest):
+        raise ValueError(f"Refusing to overwrite a different snapshot for step {step}")
 
 
 def schedule(count, args):
@@ -190,6 +209,9 @@ async def _train(args, prompts, tokenizer, judge, plan, run):
         del state
         policy.update(tree_map(lambda p: p.astype(mx.bfloat16), master))
     completed = optimizer.step.item()
+    snapshots = set(plan.get("reward", {}).get("snapshots", []))
+    if completed in snapshots and completed:
+        preserve_state(latest, completed)
     for step, indices in schedule(len(prompts), args):
         if step <= completed:
             continue
@@ -207,6 +229,8 @@ async def _train(args, prompts, tokenizer, judge, plan, run):
             str(tmp), dict(tree_flatten({"master": master, "optimizer": optimizer.state}))
         )
         tmp.replace(latest)
+        if step in snapshots:
+            preserve_state(latest, step)
         run.log(rl_metrics(batch, {**metrics, "lr": lr}))
 
     dest = args.output / f"step-{args.steps}"

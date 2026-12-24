@@ -118,15 +118,24 @@ async def score(judge, system, history, candidate):
     return await request(judge, system, data, SCHEMA, parse_score, 128)
 
 
-async def assess(judge, plan, history, row, persist):
-    """Cache the paid judgment before computing the local reward."""
+async def assess(judge, plan, history, row, persist, *, bank=()):
+    """Persist individual axis judgments before applying any local deductions."""
+    from . import zero_repeat
+
     version = plan.get("reward", {}).get("version", "v1")
     if version == "v2":
         await legacy_v2.assess(judge, plan, history, row, persist, request)
-    elif version == "mc-split":
+    elif version in ("mc-split", zero_repeat.VERSION):
+        if version == zero_repeat.VERSION:
+            key = zero_repeat.score_key(plan, history, row["text"])
+            if row.get("axis_scores") and row.get("score_key") != key:
+                raise ValueError("Cached judgments do not match judge, rubric or dialogue")
+            row["score_key"] = key
         scores = row.setdefault("axis_scores", {})
-        if not isinstance(scores, dict) or set(scores) - set(AXES) or any(
-            type(v) is not int or not 0 <= v <= 10 for v in scores.values()
+        if (
+            not isinstance(scores, dict)
+            or set(scores) - set(AXES)
+            or any(type(v) is not int or not 0 <= v <= 10 for v in scores.values())
         ):
             raise ValueError("Invalid cached axis scores")
         # One in-flight request per rollout preserves the trainer's concurrency limit.
@@ -134,6 +143,18 @@ async def assess(judge, plan, history, row, persist):
             if axis not in scores:
                 scores[axis] = await score(judge, plan["rubrics"][axis], history, row["text"])
                 persist()
+        if version == zero_repeat.VERSION:
+            result = zero_repeat.aggregate(
+                plan["reward"], scores, history, row["text"], row["tokens"], bank
+            )
+            row.update(
+                score=10 * result["base"],
+                penalty=result["reward"] - result["base"],
+                reward=result["reward"],
+                deductions=result["deductions"],
+                zero_votes=sum(v == 0 for v in scores.values()),
+            )
+            return
         row["score"] = sum(scores.values()) / len(AXES)
     elif version in ("mc", "mc-tuned", "v1"):
         if "score" not in row:

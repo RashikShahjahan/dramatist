@@ -106,7 +106,7 @@ def train(args, source, packs, valid, commit, *, trial_steps=None, best_loss=mat
         return _train(args, source, packs, valid, commit, trial_steps, best_loss, run)
 
 
-def _train(args, source, packs, valid, commit, trial_steps, best_loss, run):
+def _train(args, source, packs, valid, commit, trial_steps, best_loss, run, *, retain_trial=False):
     torch.manual_seed(args.seed)
     rng = random.Random(args.seed)
     base, revision = model_reference(args.size)
@@ -200,6 +200,8 @@ def _train(args, source, packs, valid, commit, trial_steps, best_loss, run):
                 metrics["validation/loss"] = val_loss
             run.log(metrics)
 
+            if trial_end and retain_trial:
+                break
             if trial_end:
                 # Retain only the leading trial on the original cosine schedule.
                 if quick < best_loss:
@@ -242,5 +244,7 @@ def _train(args, source, packs, valid, commit, trial_steps, best_loss, run):
         if interval and step < total:
             recovery.save(args, master, optimizer, step)
         commit()
+        if step == trial_steps:
+            return checks
         if step == total:
             break

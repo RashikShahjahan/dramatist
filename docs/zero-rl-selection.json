@@ -1,0 +1,29 @@
+{
+  "epoch": 3,
+  "step": 522,
+  "method": "lora_sft",
+  "rank": 64,
+  "models": {
+    "275m": {
+      "path": "runs/zero-three-size-lora/275m/epoch-3",
+      "model_sha256": "23c77c26e07feac9314f6580f3949fd1abfca38b3b9d6fb232d0b58dfda93b7d",
+      "data_sha256": "cefc9b73be4634d9730a4b1fa68c1dbde9f1541bc00201c2dafed7a0d2fd2551",
+      "inkling_results": "runs/zero-275m-repaired-inkling/comparison.json",
+      "result_key": "lora3"
+    },
+    "450m": {
+      "path": "runs/zero-three-size-lora/450m/epoch-3",
+      "model_sha256": "1c02b388620df4599d2a8c9a87d86fbc4d5118da50cd2b494e4086bbade12935",
+      "data_sha256": "cefc9b73be4634d9730a4b1fa68c1dbde9f1541bc00201c2dafed7a0d2fd2551",
+      "inkling_results": "runs/zero-three-size-lora/inkling/450m/comparison.json",
+      "result_key": "lora3"
+    },
+    "810m": {
+      "path": "runs/zero-three-size-lora/810m/epoch-3",
+      "model_sha256": "5b0f340e1e17021d819da046aeabecdc686051f92a5d4c3abcc14d5ab3d6c2c0",
+      "data_sha256": "cefc9b73be4634d9730a4b1fa68c1dbde9f1541bc00201c2dafed7a0d2fd2551",
+      "inkling_results": "runs/zero-three-size-lora/inkling/810m/comparison.json",
+      "result_key": "lora3"
+    }
+  }
+}
