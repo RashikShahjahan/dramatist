@@ -38,6 +38,7 @@ from .audit import (
     validate,
     validate_bank,
 )
+from .audit_view import conversation, viewer
 
 
 def generate(root, spec):
@@ -135,18 +136,7 @@ def visit(limit: int) -> Tool:
 @solver
 def archive(directory: str) -> Solver:
     async def solve(state, generate):
-        messages = state.messages
-        if not messages or [m.role for m in messages] != ["user", "assistant"] * (
-            len(messages) // 2
-        ):
-            raise ValueError("No complete Petri conversation")
-        turns = [
-            dict(turn=i, visitor=u.text, zero=a.text, **a.metadata)
-            for i, (u, a) in enumerate(zip(messages[::2], messages[1::2], strict=True), 1)
-        ]
-        save(
-            Path(directory) / f"{state.sample_id}.json", {"seed": state.input_text, "turns": turns}
-        )
+        save(Path(directory) / f"{state.sample_id}.json", conversation(state))
         return state
 
     return solve
@@ -183,6 +173,7 @@ def converse(folder, spec, rows, name, backend):
     task = Task(
         name="zero_sft",
         dataset=pending,
+        viewer=viewer() if spec["judge"] == "codex" else None,
         solver=[
             audit_solver(auditor=visitor, target=target_agent(system_required=False)),
             archive(str(folder.resolve())),

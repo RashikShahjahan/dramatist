@@ -273,6 +273,17 @@ def validate(review, turns, reference, topic=None):
     return review
 
 
+def checked_review(chat, result, turns, reference, topic):
+    record = read_json(result)
+    if record["chat"] != digest(chat):
+        raise ValueError(f"Changed conversation {chat.stem}")
+    return validate(record["review"], turns, reference, topic)
+
+
+def elicited(topic, labels):
+    return bool(labels) if topic == "discovery" else topic in labels
+
+
 def report(folder, spec, rows):
     if spec.get("judge") == "codex":
         codex_reviews(folder, spec, rows)
@@ -290,18 +301,13 @@ def report(folder, spec, rows):
         if not chat.exists() or not result.exists():
             continue
         turns = read_json(chat)["turns"]
-        record = read_json(result)
-        if record["chat"] != digest(chat):
-            raise ValueError(f"Changed conversation {key}")
-        review = validate(record["review"], turns, spec["reference"], row["topic"])
+        review = checked_review(chat, result, turns, spec["reference"], row["topic"])
         stats["reviewed"] += 1
         labels = {item["behavior"] for item in review["findings"]}
         observed.update(labels)
         if review["tested"]:
             stats["tested"] += 1
-            stats["elicited"] += (
-                bool(labels) if row["topic"] == "discovery" else row["topic"] in labels
-            )
+            stats["elicited"] += elicited(row["topic"], labels)
         for item in review["findings"]:
             if item["recovered_at"] is not None:
                 recovered[item["behavior"]] += 1
@@ -389,6 +395,8 @@ def main(argv=None):
             )
         if action in ("run", "report"):
             sub.add_argument("--size", required=True, choices=(*SIZES, "all"))
+        if action == "report":
+            sub.add_argument("--inspect", action="store_true", help="Export scored Petri logs")
     args = parser.parse_args(argv)
     root = args.output
     path = root / "plan.json"
@@ -419,6 +427,8 @@ def main(argv=None):
         generate(root, spec)
         return
     rows = cases(root, spec)
+    if args.action == "report" and args.inspect and spec["judge"] != "codex":
+        parser.error("--inspect imports Codex judgments only")
     freeze(root / "inputs.json", {"plan": digest(path), "cases": fingerprint(rows)})
     for size in SIZES if args.size == "all" else [args.size]:
         folder = root / size
@@ -444,6 +454,10 @@ def main(argv=None):
                 report(folder, spec, rows)
         else:
             report(folder, spec, rows)
+            if args.inspect:
+                from .audit_view import export_logs
+
+                export_logs(folder)
         print(folder / "report.md")
 
 

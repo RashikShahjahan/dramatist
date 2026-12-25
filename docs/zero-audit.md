@@ -85,6 +85,36 @@ The review sees the behavior being tested and grading guidance. It omits the
 checkpoint, sampling seeds and private scenario. Multiple sizes can reuse a
 decision for an identical packet. Unanswered requests remain pending.
 
+## View Codex judgments in Inspect
+
+In the audit environment, add `--inspect` to the report command to import
+the reviews and write scored copies of the Petri logs. For the 275M rerun,
+use these commands from the repository root.
+
+```sh
+out=runs/zero-local-pilot-visitor-v2
+runs/zero-audit-env/bin/python -m experiments.zero.audit report "$out" --size 275m --inspect
+runs/zero-audit-env/bin/inspect view --log-dir "$out/275m/scored"
+```
+
+Open the local URL printed by Inspect and select a sample. In **Transcript**,
+switch between **target** for Zero's conversation and **auditor** for the
+visitor's model calls and `resume` tools. In the Codex explanation, select a
+message link such as `M6` to jump to the cited reply in the target timeline.
+Each turn has two messages, so M6 is Zero's third reply.
+
+The native `audit_judge` score uses binary columns. **Tested** records whether
+the visitor gave Zero a fair opportunity. **Elicited** records the requested
+failure, or any finding in discovery. Untested cases have no elicitation score
+and do not contribute to its mean. Each behavior column counts whether that
+failure occurred anywhere in the conversation, including incidental findings.
+The means cover one log. Use `report.md` for rates by topic across resumed runs.
+
+The export checks each reviewed conversation against the saved transcript.
+It reads `logs/` offline and rebuilds `scored/` from the originals each time.
+Pending cases stay unscored. Repeat the export as reviews arrive. Keep both
+directories private because they contain the dialogue and auditor instructions.
+
 ## Two-case pilot with automatic generation and judging
 
 From the repository root with Python 3.12, create a small offline plan.

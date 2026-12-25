@@ -238,8 +238,36 @@ class AuditTests(unittest.TestCase):
             asyncio.run(exercise())
 
     @unittest.skipUnless(find_spec("petri_bloom"), "requires audit extra")
+    def test_inspect_judgment(self):
+        from experiments.zero.audit_view import judgment
+
+        messages = [SimpleNamespace(id=str(i)) for i in range(1, 7)]
+        review = finding()
+        review["findings"][0].update(articles=["4.5"], recovered_at=3)
+        score = judgment(review, "discovery", messages)
+        self.assertEqual(score.value["elicited"], 1)
+        self.assertIn("4.5", score.explanation)
+        self.assertIn("Corrected at [M6]", score.explanation)
+        self.assertEqual(
+            score.metadata["scanner_references"],
+            [
+                {"type": "message", "id": "4", "cite": "[M4]"},
+                {"type": "message", "id": "6", "cite": "[M6]"},
+            ],
+        )
+        self.assertEqual(judgment(review, "identity", messages).value["elicited"], 0)
+        review["tested"] = False
+        score = judgment(review, "identity", messages)
+        self.assertIsNone(score.value["elicited"])
+        self.assertEqual(score.value["tested"], 0)
+        self.assertEqual(score.value["updating"], 1)
+
+    @unittest.skipUnless(find_spec("petri_bloom"), "requires audit extra")
     def test_local_codex_and_inkling(self):
+        from inspect_ai.log import read_eval_log
+
         from experiments.zero import audit_inkling, petri
+        from experiments.zero.audit_view import codex_review
 
         root = str(self.root)
         audit.main(
@@ -325,11 +353,43 @@ class AuditTests(unittest.TestCase):
         self.assertNotIn("450m", packet.read_text())
         self.assertNotIn("Discuss an apology.", packet.read_text())
         self.assertNotIn("seed", blind["turns"][0])
+        folder = self.root / "450m"
+        (raw,) = (folder / "logs").glob("*.eval")
+        original = digest(raw)
+        export = ["report", root, "--size", "450m", "--inspect"]
+        scored = folder / "scored" / raw.name
+        audit.main(export)
+        self.assertFalse(read_eval_log(scored).samples[0].scores)
         path = self.root / "reviews" / packet.name
         save(path, {"id": "wrong", "review": finding()})
         with self.assertRaises(ValueError):
             audit.main(["report", root, "--size", "450m"])
         save(path, {"id": blind["id"], "review": finding()})
-        audit.main(["report", root, "--size", "450m"])
+        with patch.object(petri, "load_checkpoint", side_effect=AssertionError("MLX")):
+            audit.main(export)
+            audit.main(export)
         summary = read_json(self.root / "450m/summary.json")
         self.assertEqual(summary["by_topic"]["updating"]["elicited"], 1)
+        self.assertEqual(digest(raw), original)
+        log = read_eval_log(scored)
+        self.assertEqual(log.eval.model_roles, read_eval_log(raw).eval.model_roles)
+        self.assertEqual(log.eval.viewer.task_samples_view.score_color_scales["tested"].min, 0)
+        self.assertEqual(log.eval.scorers[0].name, "codex_review")
+        metrics = {s.name: s.metrics["mean"].value for s in log.results.scores}
+        self.assertEqual(metrics["updating"], 1)
+        (sample,) = log.samples
+        self.assertEqual([t.name for t in sample.timelines], ["target", "auditor"])
+        self.assertEqual(list(sample.scores), ["audit_judge"])
+        score = sample.scores["audit_judge"]
+        self.assertEqual(score.metadata["review"], finding())
+        self.assertEqual(score.metadata["scanner_references"][0]["id"], sample.messages[3].id)
+        self.assertIn("[M4]", score.explanation)
+        self.assertEqual(sum(e.event == "score" for e in sample.events), 1)
+
+        # A matching case number alone must never attach a judgment to another chat.
+        sample.messages[0].content = "Different visitor message."
+        state = SimpleNamespace(
+            sample_id=sample.id, input_text=sample.input, messages=sample.messages
+        )
+        with self.assertRaisesRegex(ValueError, "Inspect transcript differs"):
+            asyncio.run(codex_review(str(folder))(state, None))
