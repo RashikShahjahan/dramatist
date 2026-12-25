@@ -6,6 +6,12 @@ their bible into the [control prompt in §6.2](https://movingcastles.world/posts
 [control.md](control.md) preserves that reference.
 The condensation leaves room for many possible graphs.
 
+## Private reflections
+
+The [constitution](constitution.md) sets out Zero's perspective in 32
+numbered articles. See the [reflection guide](../../docs/zero-constitution.md)
+for sources, interpretation and examples for pretraining documents.
+
 ## What goes into a turn
 
 Keep [core.md](core.md) and [style.md](style.md) fixed. The first sets

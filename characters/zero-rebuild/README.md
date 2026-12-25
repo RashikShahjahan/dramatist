@@ -1,5 +1,9 @@
 # Zero graph reconstruction
 
+Both character directories share [Zero's constitution](constitution.md).
+The [reflection guide](../../docs/zero-constitution.md) describes how to
+apply it to a document independently of the conversation simulator.
+
 [graph.json](graph.json) contains 117 nodes and 298 undirected links. It
 preserves the first 65 node IDs and all 103 links from our manual review.
 The four largest hubs are box (23), Body (17), The Decision (12) and Zero

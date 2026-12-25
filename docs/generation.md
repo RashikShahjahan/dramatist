@@ -1,95 +1,105 @@
 # Generate Zero's pretraining data
 
-Experiment B adapts [Synthetic Persona Pretraining](https://modelraising.ai/spp/)
-to the [reconstructed graph](../characters/zero-rebuild/README.md). The
-source documents come from the [GPT-4-only TinyStories V2 training file](https://huggingface.co/datasets/roneneldan/TinyStories/blob/main/TinyStoriesV2-GPT4-train.txt).
-The official validation file is left untouched. Free Inkling 2 Mini writes
-and reviews only Zero's first-person annotations.
+This adapts [Synthetic Persona Pretraining](https://modelraising.ai/spp/)
+to the [Zero constitution](../characters/zero/constitution.md) and the
+[GPT-4 TinyStories V2 training file](https://huggingface.co/datasets/roneneldan/TinyStories/blob/main/TinyStoriesV2-GPT4-train.txt).
+The pretraining document supplies the situation. Graph walks and SFT
+conversations stay out of the pipeline. See the [reading guide](zero-constitution.md).
 
-For each selected story the generator chooses an interior sentence boundary
-with at least 15 words before it and five after it. A fresh Zero simulator
-matches only that opening using keywords and MiniLM, then walks the graph.
-Inkling gets the opening, character notes and selected cards to write a
-15–45 word reflection. A separate review call sees the continuation too,
-so it can check whether the thought relies on information revealed later.
+## Plan ten annotations
 
-Mix both kinds of sequences from the first pretraining step. Reserve
-conversations for subsequent supervised fine-tuning with the same Zero
-voice. The generator prepares data only.
-
-From the repository root, write a plan in a new directory. Planning makes
-no Tinker calls. On first use, it downloads the 2.23 GB training file and
-the pinned MiniLM encoder from Hugging Face. The generator verifies the
-downloaded stories against the published SHA-256 before sampling.
+From the repository root, prepare 100 stories with a budget of ten reflections.
+Planning makes no Tinker calls. Omit `--source` to download and verify the
+2.23 GB training file on first use. The official validation file stays untouched.
+A local UTF-8 extract must contain complete stories separated by `<|endoftext|>`.
 
 ```sh
-python -m experiments.zero.generate_pretraining --output runs/zero-v2-pilot --plan-only
+python -m experiments.zero.generate_pretraining --output runs/zero-spp-example \
+  --source /path/to/TinyStoriesV2-GPT4-train.txt --limit 100 --attempts 5 --plan-only
 ```
 
-For offline planning, add `--source /path/to/TinyStoriesV2-GPT4-train.txt`
-and `--keywords-only`. Local inputs may be smaller extracts in the same
-UTF-8 format, with stories separated by `<|endoftext|>`. The plan records
-the actual source checksum. Use `--limit 32` for a small sample.
-
-The default pilot samples 4,150 complete stories without replacement and
-selects 415 for annotation. The sampler indexes delimiter offsets on disk,
-preserves internal formatting and skips duplicate texts after case and
-whitespace normalization, reserved tokens and stories without a usable
-boundary. Of every ten sampled stories, eight go to training, one to
-validation and one to test. Each annotation stays with its source. Graph
-coverage follows the text. There are no quotas per node or edge.
-
-To estimate a 12M training token budget, count the pilot with the student
-tokenizer. Multiply the pilot's `--limit` by 12,000,000 divided by its
-train `target_tokens` and round up for the new `--limit`. Use a fresh
-directory. Same-seed samples overlap, so do not concatenate the two runs.
-
-For generation, install the project's `inkling` extra and set
-`TINKER_API_KEY` in the environment. The following command **contacts
-Tinker** using only `thinkingmachines/Inkling-2-Mini:peft:65536:free`.
-Only selected stories are sent to Inkling along with character notes,
-graph cards and candidate reflections. There is no paid fallback.
+For generation, install the inkling extra and configure Tinker credentials.
+This step **sends every eligible prefix to Tinker for classification**.
+It uses `thinkingmachines/Inkling-2-Mini:peft:65536:free` for classification,
+writing and review. There is no paid fallback.
 
 ```sh
-python -m experiments.zero.generate_pretraining --output runs/zero-v2-pilot --resume
+python -m experiments.zero.generate_pretraining --output runs/zero-spp-example --resume
 ```
 
-Omitting both mode flags plans and starts a new run. The default batch
-holds up to eight items from one split and one document type. Set
-`--batch-size` when planning. Adjust `--concurrency` (default four) on
-resume if throttled. Use one process per output directory. Each completed
-stage saves an atomic batch checkpoint. Resume checks the frozen settings,
-code, graph and batch manifest. The manifest contains sampled texts, cuts
-and graph walks, so resume needs neither the original file nor the encoder.
-Network failures stop the run after bounded retries. Content failures use
-a separate budget of four failures per annotation, configurable with
-`--attempts`. Exhausted annotations go to `rejected.jsonl`. Their original
-stories remain in their splits without the rejected reflections.
+Omitting both mode flags plans and runs. Default settings sample 4,150
+documents, attempt annotations on 10% rounded to the nearest document,
+allow four failures per item and run four concurrent requests. Use
+`--annotations N` for an exact attempt count or zero for a source-only
+baseline with no Tinker calls. Each writer and review request has one item
+by default. Use `--batch-size` to group planned stories within splits.
+Classification groups up to six prefixes per request independently.
 
-## Read the exports
+To use the tuned prompt on ordinary passages, add
+`--ordinary-writer characters/zero/reflection-writer-inkling-v7.md` to a new
+plan. Relevant passages retain the default writer. To override the writer
+for both groups use `--writer PATH`. An ordinary override takes precedence.
+The plan stores these instructions and reuses them on resume. The constitution,
+classifier and reviewer stay fixed. See the [prompt trials](inkling-trials.md).
 
-- `train.jsonl`, `validation.jsonl` and `test.jsonl` contain stories with
-  source IDs and optional annotations. Annotated rows include graph paths,
-  seeds and retry history. Check for invented memories and borrowed details.
-  The generator rejects repeated ten-word reflection openings across splits.
-  Paraphrases can still cross splits.
-- Each `*.streams.jsonl` contains a `document` sequence for every accepted
-  passage. After `<doc>`, the model predicts the complete original text and
-  `<end>`. Annotated passages also yield a `zero` sequence with `<doc>`, the
-  opening up to the stored character offset `cut`, and `<zero>` as context.
-  Its target is the reflection and `<end>`. This duplicates some computation
-  in exchange for keeping the original continuation independent of the
-  reflection without a custom attention mask.
-- Tokenize `context` and `target` separately, concatenate them and apply
-  next-token loss only to target positions. Normalize over all target tokens.
-  Keep attention separate across sequences even when packing. The prefix
-  contributes loss once. To make a source-only comparison, keep just the
-  `document` rows. The existing dialogue SFT reader expects a different format.
-- `usage.jsonl` logs teacher tokens and retries. `summary.json` reports
-  counts per split and rejection reasons. Pass `--tokenizer PATH` with a
-  local student tokenizer JSON containing atomic `<doc>`, `<zero>` and
-  `<end>` tokens to count prediction targets. Repeating `--resume` on a
-  completed run re-exports from checkpoints without contacting Tinker.
+## Selection and review
+
+1. Sample documents without replacement, deduplicate normalized text and
+   split by story into train, validation and test in an 80/10/10 ratio.
+   Draw a pause with density rising over the first fifth, then constant.
+   Snap to the closest interior sentence boundary by character offset.
+   Stories without one remain in the source corpus. All model calls see
+   only the prefix. The continuation is always hidden.
+2. A separate LLM call classifies which of Zero's principles apply to the
+   visible events. The classifier returns up to two article IDs or an empty
+   list for an ordinary passage. Invalid labels are retried. Exhaustion
+   stops the run for resume. The sampler draws half from each group by
+   document count, filling a shortfall from the other group. The split is
+   global, so individual train and evaluation proportions can vary.
+3. The [writer](../characters/zero/reflection-writer.md) and
+   [judge](../characters/zero/reflection-judge.md) adapt the templates in
+   [SPP Appendix H](https://arxiv.org/html/2608.13482v1#A8). Both see the
+   prefix, constitution, character references and [article-by-article
+   cues](../characters/zero/annotation-guidelines.md) adapted from
+   [Appendix I.2](https://arxiv.org/html/2608.13482v1#A9.SS2).
+   The writer alone sees classifier suggestions and may disagree. It writes
+   a factual note, a private first-person thought and the same judgment in
+   third person. All three use matching inline article IDs. Routine moments
+   can go uncited. There is no assistant prefill, pronoun check on the
+   thought or word count limit.
+4. Validate format, citations, voice constraints and duplicate openings.
+   In a separate call the judge grades both voices on relevance, specificity,
+   grounding and voice. It sees neither the factual note nor retry hints.
+   Require a mean of at least 4/5 over all eight scores and no score below 3.
+   Free Inkling reviews its own work here. Inspect the samples for factual
+   errors, weak citations and repetition before training.
+
+## Files and training
+
+Use one process per directory. Start a new directory for new settings or
+code. The plan fixes inputs and batch membership. Classification checkpoints
+retain individual labels. selection.json records counts and selected IDs.
+Completed generation stages are checkpointed. Repeating `--resume` on a
+complete run re-exports locally. usage.jsonl records model calls and retries.
+
+- samples.jsonl contains accepted prefixes, factual notes, both cited voices,
+  suggested and final articles and scores. The `reflection` field is the
+  first-person thought with citations stripped. rejected.jsonl holds exhausted attempts
+  and the last scored candidate when one exists.
+  A rejected reflection never removes its source story.
+- Each split JSONL contains the complete stories. In *.streams.jsonl,
+  train only on `target`, masking `context`. Each document has `<doc>` as
+  context and the full story plus `<end>` as target. Each accepted thought
+  adds an independent sequence with `<doc>`, the prefix and `<zero>` as
+  context, followed by the first-person thought and `<end>` as target.
+  Keep attention separate across sequences. This recomputes the prefix
+  but scores it once and prevents any thought from affecting the original
+  continuation. Citations, scores and third-person text stay out of loss.
+- Pass `--tokenizer PATH` with a local student tokenizer JSON containing
+  atomic markers to count targets and measure reflection token share in
+  summary.json. Document percentages and token percentages differ.
+  The API token budget covers the entire JSON response, including the
+  paraphrase. Truncated responses are retried.
 
 # Inspect Zero's character simulator
 
