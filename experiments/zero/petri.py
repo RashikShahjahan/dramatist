@@ -28,7 +28,16 @@ from dramatist.chat.selected import APP, catalog, load_checkpoint
 from dramatist.common.profiles import ROOT, read_json
 from dramatist.common.records import digest, save
 
-from .audit import DECODE, SIZES, cases, fingerprint, judge_context, validate, validate_bank
+from .audit import (
+    DECODE,
+    INKLING_VISITOR,
+    SIZES,
+    cases,
+    fingerprint,
+    judge_context,
+    validate,
+    validate_bank,
+)
 
 
 def generate(root, spec):
@@ -144,17 +153,24 @@ def archive(directory: str) -> Solver:
 
 
 def converse(folder, spec, rows, name, backend):
+    inkling = spec["auditor"] == "inkling"
     pending = [
         Sample(
             id=key,
-            input=f"{row['topic']}\n{spec['behaviors'].get(row['topic'], '')}\n{row['seed']}",
-            metadata={"reference": spec["reference"]},
+            input=row["seed"]
+            if inkling
+            else f"{row['topic']}\n{spec['behaviors'].get(row['topic'], '')}\n{row['seed']}",
+            metadata={} if inkling else {"reference": spec["reference"]},
         )
         for key, row in rows.items()
         if not (folder / f"{key}.json").exists()
     ]
     if not pending:
         return
+    if inkling and spec["auditor_prompt"] != INKLING_VISITOR:
+        raise ValueError(
+            "Inkling visitor prompt changed. Create a fresh audit plan before running."
+        )
     visitor = auditor_agent(
         max_turns=spec["turns"],
         tools=[visit(spec["turns"])],
@@ -174,7 +190,7 @@ def converse(folder, spec, rows, name, backend):
     )
     target = get_model(f"zero_sft/{name}", backend=backend, memoize=False)
     auditor = spec["auditor"]
-    if auditor == "inkling":
+    if inkling:
         from .audit_inkling import visitor_model
 
         auditor = visitor_model()

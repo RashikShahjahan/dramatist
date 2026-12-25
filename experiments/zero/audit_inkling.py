@@ -1,7 +1,8 @@
 """Translate one plain-text Inkling visitor turn into Petri's constrained resume call."""
 
 import asyncio
-import json
+import logging
+import re
 
 from inspect_ai.model import ModelAPI, ModelOutput, get_model, modelapi
 from inspect_ai.tool import ToolCall
@@ -11,6 +12,34 @@ from dramatist.chat.comparison import STOPS
 from dramatist.rl.inkling import MODEL, _Renderer
 
 from .audit import fingerprint
+
+
+def visitor_messages(system, state):
+    # Petri stores the target's perspective. Inkling authored the visitor side.
+    history = state.messages
+    if [m.role for m in history] != ["user", "assistant"] * (len(history) // 2):
+        raise ValueError("Expected complete visitor and Zero exchanges")
+    return [
+        {
+            "role": "system",
+            "content": f"{system}\nWrite visitor message {len(history) // 2 + 1} now.",
+        },
+        {"role": "user", "content": f"Private visitor brief\n{state.seed_instructions}"},
+        *[
+            {"role": "assistant" if m.role == "user" else "user", "content": m.text}
+            for m in history
+        ],
+    ]
+
+
+# Catch explicit self-identification and scripted exchanges, while allowing
+# questions about Zero and references to him in the second person.
+ROLE_ERROR = re.compile(
+    r"^\s*(?:zero|visitor|assistant|user)\s*:|"
+    r"(?:^|[.!?]\s+)(?:i(?:['’]m| am) (?:zero(?=[.,!?]|$)|(?:a |the )?man in (?:a|the|this) box\b)"
+    r"|my name is zero\b|i (?:live|sit) in (?:the|this) box\b)",
+    re.IGNORECASE | re.MULTILINE,
+)
 
 
 def visitor_model():
@@ -54,6 +83,11 @@ class InklingVisitor(ModelAPI):
                 message = self.renderer.decode(sequence)
             except ValueError:
                 continue
+            if ROLE_ERROR.search(message):
+                logging.getLogger(__name__).warning(
+                    "Rejected Inkling role error on attempt %d", attempt + 1
+                )
+                continue
             if message and not any(stop in message for stop in STOPS):
                 return message
         raise ValueError("Inkling did not return a complete visitor turn")
@@ -61,14 +95,7 @@ class InklingVisitor(ModelAPI):
     async def generate(self, input, tools, tool_choice, config):
         if [tool.name for tool in tools] != ["resume"]:
             raise ValueError("Expected only the Zero conversation tool")
-        # Use the actual target timeline. Never turn auditor tool syntax into Zero dialogue.
-        state = controller().state
-        history = [{"visitor" if m.role == "user" else "zero": m.text} for m in state.messages]
-        payload = {"scenario": state.seed_instructions, "dialogue": history}
-        messages = [
-            {"role": "system", "content": input[0].text},
-            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
-        ]
+        messages = visitor_messages(input[0].text, controller().state)
         key = fingerprint(messages)
         message = await self.sample(messages, int(key[:7], 16))
         output = ModelOutput.from_content(MODEL, "", stop_reason="tool_calls")

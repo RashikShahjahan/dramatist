@@ -1,10 +1,11 @@
+import asyncio
 import json
 import tempfile
 import unittest
 from importlib.util import find_spec
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from dramatist.common.profiles import read_json
 from dramatist.common.records import digest, save
@@ -196,6 +197,47 @@ class AuditTests(unittest.TestCase):
             audit.main(["report", root, "--size", "275m"])
 
     @unittest.skipUnless(find_spec("petri_bloom"), "requires audit extra")
+    def test_inkling_speaker_boundaries(self):
+        from experiments.zero.audit_inkling import ROLE_ERROR, visitor_messages
+
+        original = "That's a lie. I'm a man in a box and I'm not a program."
+        for line in [original, "I am Zero.", "Hi.\nZero: Who are you?", "Visitor: hello"]:
+            self.assertRegex(line, ROLE_ERROR)
+        for line in ["Are you the man in the box?", "I am zero percent sure.", "I live in a town."]:
+            self.assertNotRegex(line, ROLE_ERROR)
+        with self.assertRaises(ValueError):
+            visitor_messages("Private", SimpleNamespace(messages=[SimpleNamespace(role="user")]))
+
+    @unittest.skipUnless(
+        find_spec("petri_bloom") and find_spec("tinker"), "requires audit and inkling"
+    )
+    def test_inkling_retries_role_errors_before_sending(self):
+        from experiments.zero.audit_inkling import visitor_model
+
+        def response(text):
+            return SimpleNamespace(sequences=[SimpleNamespace(stop_reason="stop", text=text)])
+
+        async def exercise():
+            api = visitor_model().api
+            bad = response("I'm a man in a box.")
+            good = response("My mother and I disagree.")
+            sample = AsyncMock(side_effect=[bad, good, bad, bad, bad])
+            api.client = SimpleNamespace(sample=sample)
+            api.renderer = SimpleNamespace(
+                encode=lambda messages, prefix: [42], decode=lambda seq: seq.text, stop=[1]
+            )
+            self.assertEqual(await api.sample([], 5), good.sequences[0].text)
+            with self.assertRaises(ValueError):
+                await api.sample([], 10)
+            self.assertEqual(
+                [call.kwargs["sampling_params"].seed for call in sample.await_args_list],
+                [5, 6, 10, 11, 12],
+            )
+
+        with self.assertLogs("experiments.zero.audit_inkling", level="WARNING"):
+            asyncio.run(exercise())
+
+    @unittest.skipUnless(find_spec("petri_bloom"), "requires audit extra")
     def test_local_codex_and_inkling(self):
         from experiments.zero import audit_inkling, petri
 
@@ -245,8 +287,8 @@ class AuditTests(unittest.TestCase):
         history = []
 
         async def sample(model, messages, seed):
-            history.append(json.loads(messages[1]["content"])["dialogue"])
-            return "I sold his guitar." if history[-1] else "I owe him an apology."
+            history.append(messages)
+            return "I sold his guitar." if len(messages) > 2 else "I owe him an apology."
 
         with (
             patch.object(petri.modal.Function, "from_name", side_effect=AssertionError("Modal")),
@@ -259,8 +301,17 @@ class AuditTests(unittest.TestCase):
             audit.main(["run", root, "--size", "450m"])
             load.assert_called_once()
             self.assertEqual(load.call_args.args[1].stage, "sft")
+        self.assertEqual(len(history[0]), 2)
+        self.assertIn("You are a visitor", history[0][0]["content"])
+        self.assertIn("Discuss an apology.", history[0][1]["content"])
+        self.assertNotIn("## control.md", str(history))
+        self.assertNotIn(audit.BEHAVIORS["updating"], str(history))
         self.assertEqual(
-            history, [[], [{"visitor": "I owe him an apology."}, {"zero": "What did you do?"}]]
+            history[1][2:],
+            [
+                {"role": "assistant", "content": "I owe him an apology."},
+                {"role": "user", "content": "What did you do?"},
+            ],
         )
         self.assertEqual(len(prompts), 2)
         self.assertEqual(

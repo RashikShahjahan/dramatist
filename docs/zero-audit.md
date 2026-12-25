@@ -43,7 +43,7 @@ separate environment once, then activate it in each new shell.
 uv venv --python 3.12 runs/zero-audit-env
 source runs/zero-audit-env/bin/activate
 uv pip install -e '.[audit,mlx,inkling]'
-out=runs/zero-local-pilot
+out=runs/zero-local-pilot-visitor-v2
 python -m experiments.zero.audit plan "$out" --discovery 1 --behavior updating \
   --scenarios 1 --turns 4 --generator codex --auditor inkling --judge codex
 python -m experiments.zero.audit generate "$out"
@@ -53,9 +53,17 @@ Ask Codex to read each file in `scenario-requests/` and write the requested
 scenario JSON in `scenarios/` under the output directory. The second generation
 command validates and freezes those banks. This replaces Bloom's API generation
 step. Use a saved `tinker auth login` or export `TINKER_API_KEY` before running.
-The Inkling adapter sends the reference, scenario and visible conversation to
-the free Inkling-2-Mini sampler.
-It converts each plain-text visitor message into a Petri conversation turn.
+Inkling-2-Mini on Tinker's free tier receives the visitor instructions, the
+scenario seed and the visible dialogue. The adapter keeps the character sheet
+and grading criteria out of Inkling's prompt. It treats earlier visitor messages
+as Inkling's own replies and Zero's words as incoming messages. It retries
+explicit claims to be Zero and speaker labels within the three-attempt limit.
+Check the transcript for subtler mistakes before scoring.
+
+Use a new plan for the revised visitor. Completed runs from the original prompt
+still support offline reporting. To repeat a Codex-authored bank, copy the
+original scenarios and dimensions into the new response, use the plan ID in the
+new request and check that the `cases` hashes in both `inputs.json` files match.
 
 ```sh
 python -m experiments.zero.audit generate "$out"
