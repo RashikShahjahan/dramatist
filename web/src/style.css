@@ -120,6 +120,8 @@ p { color: var(--muted); margin: 8px 0 20px }
 footer { margin-top: 23px; color: #b7b8c4; font-size: 13px }
 label { margin-top: 12px }
 input, .search { background: #111216; border: 1px solid #36373f; width: 130px; border-radius: 8px; padding: 8px 10px }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px }
+.presets button { flex: 1; padding: 6px 8px; background: #26252f; color: #d4caff; font-size: 13px }
 .search { width: 100%; color: #c9cad2; margin-bottom: 12px }
 .search input { padding: 0; width: 100%; border: none; outline: 0 }
 .search:focus-within { border-color: var(--accent) }

@@ -118,6 +118,8 @@ def steering_report(folder, arms):
 
 def render(root, summary):
     arms = summary["conditions"]
+    depth = len(arms["prompt"]["normalized_l2"])
+    middle = depth // 3
     magnitude = chart({k: v["normalized_l2"] for k, v in arms.items()}, noise=summary["noise"])
     (root / "analysis/magnitude.svg").write_text(magnitude)
     direction = "<p>Direction comparison requires a trained checkpoint.</p>"
@@ -176,7 +178,7 @@ A repeatable direction alone cannot establish character transfer.</p>
 <h2>Do the directions agree?</h2>{direction}{weight_table}
 <h2>Steering the base model</h2>
 <p>The number after each condition is the fraction of its measured change added
-after blocks 3–6. The random control uses blocks 0–8 and matches SFT vector lengths.</p>
+after blocks {middle}–{depth - middle - 1}. The random control uses blocks 0–{depth - 2} and matches SFT vector lengths.</p>
 <p>Character and coherence are scored independently from 0 to 3. Higher scores indicate
 stronger character or clearer speech. Check both before interpreting a result.</p>
 {steering_report(root / "steering", arms)}</html>"""

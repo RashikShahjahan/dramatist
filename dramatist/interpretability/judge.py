@@ -36,7 +36,7 @@ def parse_scores(text):
     return data
 
 
-async def score(folder, rows, system, model, url):
+async def score(folder, rows, system, model, url, *, endpoint=None):
     cache = folder / "scores"
     cache.mkdir(exist_ok=True)
     settings = {"model": model, "url": url, "rubric": RUBRIC + system}
@@ -46,7 +46,7 @@ async def score(folder, rows, system, model, url):
     save(path, settings)
     limit = asyncio.Semaphore(8)
     async with httpx.AsyncClient(timeout=120) as client:
-        judge = Endpoint(client, url, model, "judge")
+        judge = endpoint if endpoint is not None else Endpoint(client, url, model, "judge")
 
         async def one(row):
             content = json.dumps({k: row[k] for k in ("question", "response")}, ensure_ascii=False)

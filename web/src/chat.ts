@@ -22,12 +22,11 @@ export const title = (m: Model) => {
   if (m.stage === 'api') return m.label
   if (m.stage === 'base') return m.label + ' Base'
   const name = m.stage === 'rl' && m.label.toLowerCase().includes('inkling') ? 'Inkling ' : ''
-  if (m.source === 'Modal' && m.size === '810M' && m.stage === 'sft') return `Zero 810M SFT · ${m.label}`
   return `Zero ${m.size} ${name}${m.stage.toUpperCase()}`
 }
 export function detail(m: Model) {
   if (m.stage === 'api') return m.source
-  if (m.source === 'Modal') return m.id
+  if (m.source === 'Modal') return m.label
   if (m.stage === 'base') return 'Olmicro · Pretrained'
   if (m.label === 'zero-810m-sft-3ep/epoch-2') return 'Epoch 2 of 3'
   if (m.label === 'zero-810m-inkling/rl/step-300') return 'Step 300'

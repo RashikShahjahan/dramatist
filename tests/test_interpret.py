@@ -43,6 +43,9 @@ class TestAnalysis(unittest.TestCase):
         self.assertEqual(len(list(interventions({"prompt": x}, 1))), 3)
         cases = dict(interventions({"prompt": x, "sft": 2 * x, "rl": 5 * x}, 1))
         self.assertEqual(len(cases), 6)
+        extended = dict(interventions({"prompt": x, "sft": 2 * x, "rl": 5 * x}, 1, include_rl=True))
+        self.assertEqual(set(extended) - set(cases), {"rl-0.125", "rl-0.25"})
+        np.testing.assert_allclose(extended["rl-0.25"][3], x[3] * 1.25)
         self.assertEqual(cases["baseline"], {})
         self.assertEqual(list(cases["prompt-0.125"]), [3, 4, 5, 6])
         np.testing.assert_allclose(cases["sft-0.25"][3], x[3] * 0.5)
@@ -50,6 +53,21 @@ class TestAnalysis(unittest.TestCase):
         for i, v in cases["random-0.25"].items():
             np.testing.assert_allclose(np.linalg.norm(v), np.linalg.norm(x[i]) * 0.5, rtol=1e-6)
             self.assertFalse(np.array_equal(v, x[i] * 0.5))
+
+    def test_custom_judge_gets_no_condition_or_checkpoint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = [{"question": "Q", "response": "A", "condition": "rl-0.25", "index": 3}]
+            judge = AsyncMock()
+            judge.complete.return_value = {"character": 1, "coherence": 2}
+            with patch("dramatist.interpretability.judge.Endpoint") as http:
+                asyncio.run(score(Path(tmp), rows, "persona", "test", "offline", endpoint=judge))
+                http.assert_not_called()
+            self.assertEqual(
+                json.loads(judge.complete.call_args.args[0][1]["content"]),
+                {"question": "Q", "response": "A"},
+            )
+            saved = run.read_rows(Path(tmp) / "judgments.jsonl")
+            self.assertEqual((saved[0]["condition"], saved[0]["character"]), ("rl-0.25", 1))
 
     def test_blind_judge_and_resume(self):
         with tempfile.TemporaryDirectory() as tmp:

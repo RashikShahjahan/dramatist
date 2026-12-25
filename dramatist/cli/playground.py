@@ -128,9 +128,10 @@ def main():
                     import modal
                 except ImportError:
                     parser.error("Install modal==1.7.1 to use --modal")
-                from dramatist.chat.zero import APP, EXPORTS
+                from dramatist.chat.selected import APP
+                from dramatist.chat.selected import catalog as selected_catalog
 
-                catalog = EXPORTS
+                catalog = selected_catalog()
                 worker = modal.Function.from_name(APP, "generate")
             else:
                 catalog = {} if args.api_only else discover(args.runs, args.checkpoint)

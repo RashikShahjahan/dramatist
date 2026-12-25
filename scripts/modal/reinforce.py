@@ -66,8 +66,7 @@ def check_resume(vault, step):
 async def worker(size, expected, resume_step="0", count="200"):
     root = ROOT_380 if count == "380" else ROOT
     from dramatist.common.profiles import read_json
-    from dramatist.common.records import save
-    from dramatist.rl import inkling, modal_scan, trainer, zero_group, zero_repeat
+    from dramatist.rl import inkling, zero_group, zero_repeat
     from dramatist.rl.planning import setup
 
     selection = zero_repeat.e3_selection()
@@ -119,7 +118,16 @@ async def worker(size, expected, resume_step="0", count="200"):
     if fingerprint(plan) != expected:
         raise ValueError("Remote study differs from the local plan")
     print(size, "verified epoch 3 step 522", source["model_sha256"], len(prompts), "prompts")
-    modal_scan.install(read_json(model / "config.json")["linear_num_key_heads"])
+    await run_training(size, vault, scratch, args, plan, prompts, tok)
+
+
+async def run_training(size, vault, scratch, args, plan, prompts, tok):
+    """Train a verified plan, saving recoverable state and the final merged export."""
+    from dramatist.common.profiles import read_json
+    from dramatist.common.records import save
+    from dramatist.rl import inkling, modal_scan, trainer
+
+    modal_scan.install(read_json(args.model / "config.json")["linear_num_key_heads"])
     judge = await inkling.InklingJudge(scratch / "usage.jsonl", args.concurrency).connect()
     print(size, "connected", judge.model)
     vault.mkdir(parents=True, exist_ok=True)
@@ -145,7 +153,7 @@ async def worker(size, expected, resume_step="0", count="200"):
         step = report["step"]
         with (scratch / "metrics.jsonl").open("a") as f:
             print(json.dumps(report), file=f)
-        if step == 1 or step % 5 == 0:
+        if step == plan.get("continuation", {}).get("from_step", 0) + 1 or step % 5 == 0:
             sync()
         save(vault / "progress.json", report)
         print(
@@ -176,8 +184,8 @@ async def worker(size, expected, resume_step="0", count="200"):
     print(size, "complete", sha)
 
 
-def modal_image(modal):
-    """Shared Modal runtime for training and evaluating the original Zero exports."""
+def inference_image(modal):
+    """Shared MLX runtime for the original Zero exports."""
     project = tomllib.loads(Path("pyproject.toml").read_text())["project"]
     extras = project["optional-dependencies"]
     deps = [
@@ -185,7 +193,7 @@ def modal_image(modal):
         for x in project["dependencies"] + extras["mlx"] + extras["train"]
         if not x.startswith(("dramatist[", "onnxruntime"))
     ]
-    image = (
+    return (
         modal.Image.debian_slim(python_version="3.12")
         .apt_install("libgomp1")
         .pip_install(*deps)
@@ -204,13 +212,37 @@ def modal_image(modal):
             "ls /opt/cuda/include/cuda_bf16.h /opt/cuda/include/crt/host_config.h /opt/cuda/include/cuda/std >/dev/null",
         )
         .env({"CUDA_HOME": "/opt/cuda"})
+    )
+
+
+def modal_image(modal, *, interpret_sizes=()):
+    """Add training and evaluation dependencies to the inference runtime."""
+    extras = tomllib.loads(Path("pyproject.toml").read_text())["project"]["optional-dependencies"]
+    image = (
+        inference_image(modal)
         # tml-renderers imports torch even for text-only scoring.
         .pip_install("torch", index_url="https://download.pytorch.org/whl/cpu")
         .pip_install(*extras["inkling"], "tiktoken==0.14.0")
         .run_commands(
             "python -c 'from tml_renderers import renderers; renderers.Inkling2(effort=0.0)'"
         )
-        .add_local_dir("dramatist", "/code/dramatist", ignore=lambda p: p.suffix != ".py")
+    )
+    if interpret_sizes:
+        from dramatist.training.reference import model_reference, reference_hashes
+
+        image = image.pip_install(
+            *(x for x in extras["interpret"] if not x.startswith("dramatist["))
+        ).run_commands("python -c 'from transformer_lens import HookedRootModule'")
+        for size in interpret_sizes:
+            repo, revision = model_reference(size)
+            files = [*reference_hashes(size), "tokenizer.json"]
+            image = image.run_commands(
+                'HF_HUB_OFFLINE=0 python -c "from huggingface_hub import snapshot_download; '
+                f"snapshot_download({repo!r}, revision={revision!r}, allow_patterns={files!r}, "
+                f"local_dir='/base/{size}')" + '"'
+            )
+    image = (
+        image.add_local_dir("dramatist", "/code/dramatist", ignore=lambda p: p.suffix != ".py")
         .add_local_file("experiments/zero/__init__.py", "/code/experiments/zero/__init__.py")
         .add_local_file("scripts/modal/reinforce.py", "/code/scripts/modal/reinforce.py")
     )

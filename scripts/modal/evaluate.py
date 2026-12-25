@@ -6,18 +6,20 @@ import gc
 import json
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from dramatist.common.profiles import read_json
 from dramatist.common.records import digest, save
 from experiments.zero import evaluate_zero_e3 as study
-from scripts.modal.reinforce import ROOT, SIZES, fingerprint, modal_image, preflight
+from scripts.modal.reinforce import ROOT, ROOT_380, SIZES, fingerprint, modal_image, preflight
 
 DEFAULT_SIZES = ("450m", "810m")
 MOUNT = Path("/outputs")
 ARCHIVE = Path("runs/zero-three-size-lora/inkling")
 SNAPSHOTS = (0, 25, 50, 75, 100)
 STEPS = (0, SNAPSHOTS[-1])
+EXPANDED_STEPS = (0, 100, 190)
 
 
 def benchmark_files(size):
@@ -26,12 +28,15 @@ def benchmark_files(size):
     return reference / "benchmark.json", reference / "chats/plan.json"
 
 
-def launch_receipt(sizes):
-    for path in ROOT.glob("modal-evaluation*.json"):
+def launch_receipt(sizes, *, expanded=False):
+    root = ROOT_380 if expanded else ROOT
+    for path in root.glob("modal-evaluation*.json"):
         if set(sizes).intersection(read_json(path)["plans"]):
             raise RuntimeError(f"Check existing Modal evaluation in {path} before retrying")
     suffix = "" if tuple(sizes) == DEFAULT_SIZES else "-" + "-".join(sizes)
-    return ROOT / f"modal-evaluation{suffix}.json", suffix
+    if expanded:
+        suffix = "-380" + suffix
+    return root / f"modal-evaluation{suffix}.json", suffix
 
 
 def compare(summaries):
@@ -59,7 +64,57 @@ def compare(summaries):
                 key: row[key] - control[key] for key in ("broken", "character_fidelity")
             }
         out[step] = {"overall": overall, "delta_vs_sft": delta, "scenario_changes": scenarios}
+    if 190 in summaries and 100 in summaries:
+        previous = compare({0: summaries[100], 190: summaries[190]})[190]
+        out[190]["delta_vs_previous_rl"] = previous["delta_vs_sft"]
+        out[190]["scenario_changes_vs_previous_rl"] = previous["scenario_changes"]
+    if 300 in summaries:
+        for step in (100, 190):
+            previous = (
+                compare({0: summaries[step], 300: summaries[300]})[300]
+                if step in summaries
+                else None
+            )
+            if previous:
+                out[300][f"delta_vs_rl_{step}"] = previous["delta_vs_sft"]
+                out[300][f"scenario_changes_vs_rl_{step}"] = previous["scenario_changes"]
     return out
+
+
+def prior_results(folder, size, plan):
+    """Read only the 200-prompt study's two final matched summaries."""
+    evaluation = folder / "eval"
+    old = read_json(evaluation / "plan.json")
+    complete = read_json(evaluation / "complete.json")
+
+    def protocol(item):
+        return {k: v for k, v in item.items() if k not in {"rl_plan_sha256", "snapshots"}}
+
+    if (
+        complete["size"] != size
+        or complete["matched"] != list(STEPS)
+        or complete["histories"] != 200
+        or protocol(old) != protocol(plan)
+        or old["rl_plan_sha256"] != digest(folder / "rl/plan.json")
+        or tuple(old["snapshots"]) != SNAPSHOTS
+    ):
+        raise ValueError("Previous benchmark does not match the expanded evaluation")
+    summaries = {}
+    for step in STEPS:
+        source = evaluation / "matched" / f"step-{step:04d}"
+        inputs = read_json(source / "inputs.json")
+        row = read_json(source / "summary.json")
+        if (
+            inputs["plan"] != digest(evaluation / "plan.json")
+            or inputs["step"] != step
+            or inputs["state_sha256"]
+            != (digest(folder / "rl/state-0100.safetensors") if step else None)
+            or row["overall"]["conversations"] != 250
+            or row["overall"]["turns"] != 4000
+        ):
+            raise ValueError(f"Invalid archived checkpoint or scores for {size} step {step}")
+        summaries[step] = row
+    return summaries
 
 
 def verify_epoch(batches, histories, settings):
@@ -108,6 +163,32 @@ def report(size, suite, results):
             f"{d['character_fidelity']:+.3f} | {facts} | {row['factual_claim_turns']} | "
             f"{diversity} | {row['mean_reply_characters']:.1f} |"
         )
+    for item in results.values():
+        if "delta_vs_previous_rl" in item:
+            delta = item["delta_vs_previous_rl"]
+            lines.extend(
+                [
+                    "",
+                    "RL 100 used the previous 200 prompts. RL 190 used the expanded 380 prompts.",
+                    (
+                        f"RL 190 versus RL 100 changed the break rate by {100 * delta['hard_break_rate']:+.1f} percentage points "
+                        f"and character fidelity by {delta['character_fidelity']:+.4f}."
+                    ),
+                ]
+            )
+    latest = results.get(300, results.get("300", {}))
+    for step in (100, 190):
+        if delta := latest.get(f"delta_vs_rl_{step}"):
+            lines.extend(
+                [
+                    "",
+                    (
+                        f"RL 300 versus RL {step} changed the break rate by "
+                        f"{100 * delta['hard_break_rate']:+.1f} percentage points "
+                        f"and character fidelity by {delta['character_fidelity']:+.4f}."
+                    ),
+                ]
+            )
     return "\n".join(lines) + "\n"
 
 
@@ -158,35 +239,36 @@ async def worker(size, expected, matched):
     from dramatist.rl import modal_scan
 
     mx.set_cache_limit(512 * 2**20)
-    folder = MOUNT / ROOT / size / "variant-b"
+    expanded = matched == "expanded"
+    root = ROOT_380 if expanded else ROOT
+    target = 190 if expanded else 100
+    folder = MOUNT / root / size / "variant-b"
     rl = folder / "rl"
     evaluation = folder / "eval"
     receipt = read_json(rl / "complete.json")
     training = read_json(rl / "plan.json")
-    if receipt["size"] != size or receipt["step"] != 100 or fingerprint(training) != expected:
+    if receipt["size"] != size or receipt["step"] != target or fingerprint(training) != expected:
         raise ValueError("Unexpected training plan or incomplete run")
-    inputs = study.prepare(size, mount=MOUNT)
+    inputs = study.prepare(size, mount=MOUNT, expanded=expanded)
     plan = inputs[0]
-    if tuple(plan["snapshots"]) != SNAPSHOTS:
+    if tuple(plan["snapshots"]) != ((0, 50, 100, 150, 190) if expanded else SNAPSHOTS):
         raise ValueError("Unexpected snapshot schedule")
-    count = verify_epoch(
-        (read_json(rl / f"step-{i:04d}.json") for i in range(1, receipt["step"] + 1)),
-        read_json(ROOT / size / "train.json")["prompts"],
-        training["settings"],
-    )
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        count = verify_epoch(
+            pool.map(read_json, (rl / f"step-{i:04d}.json" for i in range(1, target + 1))),
+            read_json(root / size / "train.json")["prompts"],
+            training["settings"],
+        )
     print(size, "verified full epoch", count, "unique histories", flush=True)
-    for step in STEPS[1:]:
-        state = rl / f"state-{step:04d}.safetensors"
-        if mx.load(str(state))["optimizer.step"].item() != step:
-            raise ValueError(f"Wrong optimizer step in {state}")
+    state = rl / f"state-{target:04d}.safetensors"
+    if mx.load(str(state))["optimizer.step"].item() != target:
+        raise ValueError(f"Wrong optimizer step in {state}")
     config = read_json(MOUNT / plan["model"] / "config.json")
     modal_scan.install(config["linear_num_key_heads"])
-    print(
-        size, "verified original SFT", plan["model_sha256"], "and snapshots", STEPS[1:], flush=True
-    )
+    print(size, "verified original SFT", plan["model_sha256"], "and snapshot", target, flush=True)
 
-    async def sweep(suite, steps):
-        summaries = {}
+    async def sweep(suite, steps, prior=None):
+        summaries = dict(prior or {})
         for step in steps:
             print(size, suite, "starting", step, flush=True)
             for attempt in range(3):
@@ -197,6 +279,7 @@ async def worker(size, expected, matched):
                         step,
                         *inputs,
                         mount=MOUNT,
+                        expanded=expanded,
                         lanes=12 if suite == "development" else 8,
                     )
                     break
@@ -218,6 +301,34 @@ async def worker(size, expected, matched):
             summaries[step] = summary
             publish(evaluation / suite, size, suite, summaries)
         return summaries
+
+    if expanded:
+        previous = MOUNT / ROOT / size / "variant-b"
+        prior = prior_results(previous, size, plan)
+        print(size, "verified archived SFT and previous RL 100, 4000 turns each", flush=True)
+        study.freeze(
+            evaluation / "matched/schedule.json",
+            {
+                "steps": list(EXPANDED_STEPS),
+                "histories": count,
+                "plan": digest(evaluation / "plan.json"),
+                "previous_plan": digest(previous / "eval/plan.json"),
+                "archived": {
+                    str(k): digest(previous / f"eval/matched/step-{k:04d}/summary.json")
+                    for k in prior
+                },
+            },
+        )
+        await sweep("matched", (target,), prior)
+        info = {
+            "size": size,
+            "histories": count,
+            "matched": list(EXPANDED_STEPS),
+            "reused": list(STEPS),
+        }
+        save(evaluation / "complete.json", info)
+        print(size, "complete", info, flush=True)
+        return
 
     # Preserve earlier development reports. They no longer select the benchmark model.
     dev = evaluation / "development" / "complete.json"
@@ -255,11 +366,28 @@ async def worker(size, expected, matched):
 def launch(expected, matched):
     import modal
 
-    receipt_path, suffix = launch_receipt(expected)
+    continued = matched == "continued"
+    selected = matched == "selected"
+    expanded = matched == "expanded" or continued or selected
+    root = ROOT_380 if expanded else ROOT
+    if selected:
+        suffix = "-selected-" + "-".join(expected)
+        receipt_path = root / f"evaluation{suffix}.json"
+        for path in root.glob("evaluation-selected-*.json"):
+            if set(expected).intersection(read_json(path)["plans"]):
+                raise RuntimeError(f"Check existing evaluation in {path} before retrying")
+    elif continued:
+        suffix = "-300-" + "-".join(expected)
+        receipt_path = root / f"continuation{suffix}.json"
+        for path in root.glob("continuation-300-*.json"):
+            if set(expected).intersection(read_json(path)["plans"]):
+                raise RuntimeError(f"Check existing continuation in {path} before retrying")
+    else:
+        receipt_path, suffix = launch_receipt(expected, expanded=expanded)
     app = modal.App("dramatist-zero-e3-epoch-evaluation" + suffix)
     volume = modal.Volume.from_name("dramatist-sft")
     secret = modal.Secret.from_name("dramatist-tinker", required_keys=["TINKER_API_KEY"])
-    image = modal_image(modal).add_local_dir(
+    image = modal_image(modal, interpret_sizes=SIZES if selected else ()).add_local_dir(
         "partners/default",
         "/code/partners/default",
         ignore=lambda p: p.suffix not in {".json", ".md"},
@@ -272,11 +400,18 @@ def launch(expected, matched):
     for size in expected:
         files.extend(
             [
-                ROOT / size / "train.json",
-                ROOT / size / "development.json",
+                root / size / "train.json",
+                root / size / "development.json",
                 *benchmark_files(size),
             ]
         )
+    if continued:
+        files.append(Path("scripts/modal/extend.py"))
+    if selected:
+        files.extend([Path("scripts/modal/selected.py"), Path("runs/sft-repair/screened.jsonl")])
+        for size in expected:
+            archive = benchmark_files(size)[0].parent
+            files.extend([archive / "validation.json", archive / "factual-check.csv"])
     for path in files:
         image = image.add_local_file(path, f"/code/{path}")
 
@@ -284,7 +419,7 @@ def launch(expected, matched):
         image=image,
         gpu="L4",
         cpu=(3, 4),
-        memory=(16384, 24576),
+        memory=(16384, 32768 if selected else 24576),
         volumes={"/outputs": volume},
         secrets=[secret],
         max_containers=1,
@@ -307,7 +442,10 @@ def launch(expected, matched):
                     [
                         sys.executable,
                         "-u",
-                        "/code/scripts/modal/evaluate.py",
+                        {
+                            "continued": "/code/scripts/modal/extend.py",
+                            "selected": "/code/scripts/modal/selected.py",
+                        }.get(benchmark, "/code/scripts/modal/evaluate.py"),
                         "--worker",
                         size,
                         pin,
@@ -337,10 +475,18 @@ def launch(expected, matched):
             "started": time.time(),
             "plans": expected,
             "matched": matched,
-            "steps": STEPS,
+            "steps": (*EXPANDED_STEPS, 300) if continued else EXPANDED_STEPS if expanded else STEPS,
             "launcher": digest(Path(__file__)),
             "evaluator": digest(Path(study.__file__)),
         }
+        if selected:
+            receipt.update(steps=[0, 190], selected=digest(Path("scripts/modal/selected.py")))
+        if continued:
+            receipt.update(
+                continuation=digest(Path("scripts/modal/extend.py")),
+                trainer=digest(Path("scripts/modal/reinforce.py")),
+                from_step=190,
+            )
         with receipt_path.open("x") as stream:
             json.dump(receipt, stream, indent=2)
         print(receipt, flush=True)
@@ -350,14 +496,16 @@ def launch(expected, matched):
             print("Detached evaluation is still running.")
 
 
-def fetch(sizes=SIZES):
+def fetch(sizes=SIZES, *, expanded=False, continued=False):
     """Download comparisons only, never checkpoints or transcripts."""
     import modal
 
     volume = modal.Volume.from_name("dramatist-sft")
+    root = ROOT_380 if expanded else ROOT
     for size in sizes:
-        for suite in ("development", "matched"):
-            path = ROOT / size / "variant-b/eval" / suite / "comparison.json"
+        for suite in ("matched",) if expanded else ("development", "matched"):
+            branch = "variant-b-300" if continued else "variant-b"
+            path = root / size / branch / "eval" / suite / "comparison.json"
             try:
                 results = json.loads(b"".join(volume.read_file(str(path))))
             except FileNotFoundError:
@@ -380,14 +528,23 @@ if __name__ == "__main__":
         mode.add_argument("--launch", action="store_true")
         mode.add_argument("--fetch", action="store_true")
         parser.add_argument("--size", choices=SIZES, help="Evaluate or fetch only this size")
-        parser.add_argument("--matched", choices=("none", "epoch"), default="none")
+        parser.add_argument("--matched", choices=("none", "epoch", "expanded"), default="none")
         args = parser.parse_args()
+        expanded = args.matched == "expanded"
         if args.fetch:
-            fetch((args.size,) if args.size else SIZES)
+            fetch((args.size,) if args.size else SIZES, expanded=expanded)
         else:
-            plans = preflight((args.size,) if args.size else DEFAULT_SIZES)
+            sizes = (args.size,) if args.size else (SIZES if expanded else DEFAULT_SIZES)
+            plans = preflight(sizes, expanded=expanded)
             for size in plans:
-                plan, rows, cases, _ = study.prepare(size, preview=True)
+                plan, rows, cases, _ = study.prepare(size, preview=True, expanded=expanded)
+                if expanded:
+                    print(
+                        size,
+                        len(cases),
+                        "matched openings, 16 turns, RL 190 vs archived SFT and RL 100",
+                    )
+                    continue
                 print(
                     size,
                     len(rows),

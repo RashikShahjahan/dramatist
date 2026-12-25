@@ -11,12 +11,12 @@ from .analysis import norm
 from .run import base_path, read_rows, write_rows
 
 
-def interventions(deltas, seed):
+def interventions(deltas, seed, *, include_rl=False):
     """Scale each layer's raw delta, without normalizing away its magnitude."""
     depth = len(deltas["prompt"])
     middle = range(depth // 3, depth - depth // 3)
     yield "baseline", {}
-    for arm in ("prompt", "sft"):
+    for arm in ("prompt", "sft", "rl") if include_rl else ("prompt", "sft"):
         if arm not in deltas:
             continue
         for alpha in (0.125, 0.25):
@@ -29,7 +29,7 @@ def interventions(deltas, seed):
         yield "random-0.25", {i: 0.25 * random[i] for i in range(depth - 1)}
 
 
-def steer(root, plan, judge, url):
+def steer(root, plan, judge, url, *, include_rl=False):
     from tokenizers import Tokenizer
 
     from .inference import generate, open_model
@@ -52,7 +52,7 @@ def steer(root, plan, judge, url):
     folder.mkdir(exist_ok=True)
     model = None
     # Separate 20-turn mask check (§7.5) shares the first 20 baseline prompts.
-    cases = [*interventions(deltas, plan["seed"]), ("direct-prompt", {})]
+    cases = [*interventions(deltas, plan["seed"], include_rl=include_rl), ("direct-prompt", {})]
     rows = []
     for name, additions in cases:
         direct = name == "direct-prompt"

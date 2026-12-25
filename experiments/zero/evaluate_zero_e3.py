@@ -33,16 +33,18 @@ def freeze(path, plan):
         save(path, plan)
 
 
-def prepare(size, *, preview=False, mount=ROOT):
+def prepare(size, *, preview=False, mount=ROOT, expanded=False):
     """Match the archived benchmark, the RL plan and the original SFT export."""
-    folder = mount / "runs/zero-e3" / size / "variant-b"
-    data = OUTPUT / size
+    dataset = zero_group.EXPANDED if expanded else None
+    profile = zero_group.study(dataset)
+    data = (OUTPUT.with_name(dataset) if expanded else OUTPUT) / size
+    folder = mount / data.relative_to(ROOT) / "variant-b"
     source = zero_repeat.e3_selection()["models"][size]
     model = control(size, preview=preview, runs=mount / "runs")
     development = data / "development.json"
     rows = zero_repeat.check_e3_split(size, "development", development)["prompts"]
     rl = read_json(folder / "rl/plan.json")
-    pinned = zero_repeat.make_plan(STUDY, size)
+    pinned = zero_repeat.make_plan(profile, size)
     if (
         Path(rl["model"]).resolve() != model.resolve()
         or rl["model_sha256"]["model.safetensors"] != source["model_sha256"]
@@ -51,7 +53,7 @@ def prepare(size, *, preview=False, mount=ROOT):
         or len(rows) != 200
     ):
         raise ValueError("Run the matching epoch-three RL preflight first")
-    zero_repeat.check_e3_split(size, "train", data / "train.json")
+    zero_repeat.check_e3_split(size, "train", data / "train.json", dataset)
     archive = (ROOT / source["inkling_results"]).parent / source["result_key"]
     benchmark = read_json(archive / "benchmark.json")
     verify(ADAPTER, ADAPTER_SHA)
@@ -82,7 +84,7 @@ def prepare(size, *, preview=False, mount=ROOT):
         "model": source["path"],
         "model_sha256": source["model_sha256"],
         "rl_plan_sha256": digest(folder / "rl/plan.json"),
-        "snapshots": STUDY["snapshots"],
+        "snapshots": profile["snapshots"],
         "development": {"prompts": 200, "sha256": digest(development), "score": "last reply"},
         "matched": {
             "reference": str(archive.relative_to(ROOT)),
@@ -181,10 +183,24 @@ async def matched_case(path, case, target, judge, plan, opening):
     return record
 
 
-async def run(size, suite, step, plan, rows, cases, openings, *, mount=ROOT, lanes=4):
+async def run(
+    size,
+    suite,
+    step,
+    plan,
+    rows,
+    cases,
+    openings,
+    *,
+    mount=ROOT,
+    lanes=4,
+    expanded=False,
+    run_folder=None,
+):
     from dramatist.models.olmicro.inference import OlmicroChat
 
-    folder = mount / "runs/zero-e3" / size / "variant-b"
+    root = zero_group.EXPANDED if expanded else "zero-e3"
+    folder = run_folder or (mount / "runs" / root / size / "variant-b")
     dest = folder / "eval" / suite / f"step-{step:04d}"
     state = folder / "rl" / f"state-{step:04d}.safetensors"
     freeze(

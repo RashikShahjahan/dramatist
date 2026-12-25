@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.modal.evaluate import (
+    EXPANDED_STEPS,
     STEPS,
     benchmark_files,
     breakdown,
@@ -67,6 +68,15 @@ class TestModalComparison(unittest.TestCase):
         batches[-1]["groups"][0] = groups[0]
         with self.assertRaisesRegex(ValueError, "Repeated"):
             verify_epoch(batches, histories, settings)
+
+    def test_expanded_uses_two_distinct_baselines(self):
+        data = {0: summary(10, 2.75), 100: summary(4, 2.90), 190: summary(5, 2.95)}
+        self.assertEqual(tuple(data), EXPANDED_STEPS)
+        results = compare(data)
+        self.assertEqual(results[190]["delta_vs_sft"]["broken"], -5)
+        self.assertEqual(results[190]["delta_vs_previous_rl"]["broken"], 1)
+        self.assertAlmostEqual(results[190]["delta_vs_previous_rl"]["character_fidelity"], 0.05)
+        self.assertIn("RL 190 versus RL 100", report("810m", "matched", results))
 
     def test_relative_to_control(self):
         data = {

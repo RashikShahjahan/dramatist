@@ -39,7 +39,7 @@ SOURCE = r"""
 """
 
 
-def install(heads):
+def checked_scan(heads):
     """Check the existing CUDA scan against native MLX before enabling it in this process."""
     if heads not in (8, 16) or mx.default_device() != mx.gpu:
         raise ValueError("Expected an 8- or 16-head Olmicro model on a Modal GPU")
@@ -79,6 +79,18 @@ def install(heads):
     x, y = mx.fast.gated_delta_update(q, k, v, g, b, state)
     if not mx.allclose(a, x, atol=0.002).item() or not mx.allclose(c, y, atol=0.001).item():
         raise RuntimeError("Modal scan failed its numeric check")
+    return forward
+
+
+def install(heads=None):
+    """Use one kernel for a fixed run or dispatch by head count in mixed-size chat."""
+    if heads is None:
+        scans = {n: checked_scan(n) for n in (8, 16)}
+
+        def forward(q, k, v, g, beta, state=None):
+            return scans[q.shape[2]](q, k, v, g, beta, state)
+    else:
+        forward = checked_scan(heads)
     delta.gated_delta_kernel = forward
     model.chunk_delta = lambda q, k, v, g, b: delta._scan(q, k, v, g, b)[0].astype(q.dtype)
     mx.fast.gated_delta_update = forward

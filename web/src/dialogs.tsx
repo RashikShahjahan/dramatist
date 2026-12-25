@@ -16,9 +16,18 @@ export function Picker({catalog, selected, apply}: {
 }) {
   const [models, set] = useState(selected)
   const [query, search] = useState('')
-  const filtered = catalog.filter(m => [title(m), m.source, m.label].join(' ').toLowerCase().includes(query.toLowerCase()))
+  const rl = catalog.filter(m => m.source === 'Modal' && m.stage === 'rl')
+  const pairs = rl.map(model => catalog.filter(m => m.size === model.size && m.source === 'Modal'))
+  const filtered = catalog.filter(m => [title(m), m.source, m.label, m.id].join(' ').toLowerCase().includes(query.toLowerCase()))
   return <>
     <p>Choose up to three variants. Changing the selection starts a new chat.</p>
+    {rl.length === 3 && pairs.every(pair => pair.length === 2) &&
+      <div className="presets" role="group" aria-label="Quick comparisons">
+        <button onClick={() => {search(''); set(rl)}}>All RL</button>
+        {pairs.map(([a, b]) => <button key={a.size} onClick={() => {search(''); set([b, a])}}>
+          {a.size} pair
+        </button>)}
+      </div>}
     <div className="search"><Search/><input aria-label="Search models" placeholder="Search models or checkpoints" value={query}
       onChange={e => search(e.target.value)} /></div>
     <div className="list">{!filtered.length && <p>No matching models.</p>}

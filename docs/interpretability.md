@@ -42,7 +42,11 @@ After reinforcement learning, add the merged descendant with
 `dramatist interpret extract --rl runs/rl-sft/step-300` and rerun `analyze`.
 You can also supply both checkpoints to one extraction. RL contributes to the
 direction comparison. The published steering table uses the SFT and prompt
-directions only.
+directions only. The [step-190 Modal study](../experiments/zero/docs/zero-e3.md#remaining-checks-for-the-selected-models)
+also tests the RL direction at both strengths. For every size, the middle
+window starts at one third of the depth rounded down and leaves the same
+number of blocks untouched at the end. The random control uses all blocks
+except the last.
 
 Use descendants of the exact base in the plan. The code checks config,
 tokenizer and checkpoint hashes, and checks ancestry where the training

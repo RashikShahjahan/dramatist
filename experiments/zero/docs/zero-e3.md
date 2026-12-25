@@ -4,7 +4,17 @@
 
 All three policies start from the **original, unconverted Modal exports** on volume `dramatist-sft`, under `runs/zero-three-size-lora/{275m,450m,810m}/epoch-3`. The [selection manifest](../rl/zero-rl-selection.json) pins the BF16 weights at step 522, trained with rank-64 LoRA. The existing MLX trainer and evaluator read these files directly. The SFT training record uses `backend=cuda`.
 
-The [diagnosis](zero-sft-diagnostics.md) uses 12,000 archived replies and 108 factual probes. The new profiles, six splits and training and evaluation plans passed offline checks. Live judge calibration, GRPO and new benchmark runs are pending. No improvement has been measured.
+The [diagnosis](zero-sft-diagnostics.md) uses 12,000 archived replies and 108 factual probes. The selected playground models are the three **step-190** exports from the expanded study. Both step 190 and the continuation at step 300 have completed the 16-turn benchmark. [Serving Zero](../../../docs/zero-serving.md) explains how to compare step 190 against its SFT parent.
+
+## Remaining checks for the selected models
+
+Run `python -m scripts.modal.selected` for an offline preflight. With `--launch`, the workers share one Modal L4. They verify the original SFT, the completed RL run and the merged step-190 export. Each worker scores only the final reply on 200 fixed development histories using the step-190 adapter, checks the matching archived SFT protocol, then reports scores for both endpoints. The earlier 16-turn results remain separate.
+
+The merged exports supply held-out loss on 122,200 targets from 300 conversations and 36 factual keyword checks. The probes repeat 12 questions with three seeds. Keyword hits can miss paraphrases or count contradictions. Use the separate reply judge to assess factual consistency.
+
+For interpretation, the same worker obtains the pinned Olmicro base, checks the exact config and tokenizer, and measures four conditions on 200 common responses within each size. The conditions are the unprompted base, prompted base, SFT and step 190. Steering includes the standard controls plus two strengths of the step-190 change from base. Each size produces 820 responses, including the 20 direct-prompt checks. The 100 steering questions are separate from extraction.
+
+After generation, `python -m scripts.modal.steering --launch` runs blind character and coherence scoring through free Inkling on Modal CPU. The judge sees the reference, question and response. Its scores use a different rubric from the reply benchmark. Use `python -m scripts.modal.selected --fetch` to retrieve reports under `runs/zero-e3-380/SIZE/variant-b` without any weights. The steering report is `interpret/report.html`.
 
 ## What each reward targets
 
@@ -41,6 +51,20 @@ The [expanded manifest](../rl/zero-e3-380.json) pins a separate 380-prompt train
 The [visitor designer](../expand_zero_e3.py) combines [new conversations](../rl/expand/) with training-side pressure cards and unused development openings. Some visitor scripts are shared across sizes. The [Modal collector](../../../scripts/modal/collect.py) samples each model independently from its original SFT export without a system prompt or judge. Raw replies stay in the local audit. The [exporter](../export_zero_380.py) validates the selected prefixes and packages only the splits, validation summaries, rubrics and study metadata. To reproduce the package from the archived draws and reviews, run `python -m experiments.zero.export_zero_380`.
 
 Use `python -m scripts.modal.reinforce --expanded` for offline preflight. The expanded plans target one pass of 190 updates with two prompts per update and four replies per prompt. The reward and judge are unchanged. Expanded plans and future checkpoints use `runs/zero-e3-380/SIZE/variant-b/rl`. The default launcher and the benchmark commands below still refer to the original 200-prompt study.
+
+### Expanded 16-turn comparison
+
+Run `python -m scripts.modal.evaluate --matched expanded` for a local preflight of all three sizes. Adding `--launch` starts a paid Modal run. Each worker verifies all 380 training histories, the optimizer step and the original epoch-three SFT weights. It scores only step 190 on the same 250 fixed openings and 16 adaptive turns used for the earlier matched benchmark. The first visitor message is shared and later messages can differ across checkpoints.
+
+The two reference scores come from the archived matched SFT and step-100 evaluations in `runs/zero-e3`. Step 100 refers to the end of the previous 200-prompt training run. Each worker checks the benchmark inputs, state hashes and sample counts before reusing scores. The three-way report includes changes from SFT and from the previous RL run.
+
+Use `python -m scripts.modal.evaluate --matched expanded --fetch` to retrieve completed reports into `runs/zero-e3-380/SIZE/variant-b/eval/matched/modal/`. Receipts and outputs for this comparison stay under `runs/zero-e3-380`, separate from the previous study.
+
+### Continuing the expanded run to step 300
+
+Run `python -m scripts.modal.extend` to validate the continuation offline. Adding `--launch` starts one paid L4 with a worker for each model. A worker checks the saved step-190 optimizer and adapter state against the checksum used for the 16-turn benchmark. The continuation keeps the epoch-three reference policy, optimizer moments, Variant B settings, and shuffled prompt order. It processes 220 histories from the second pass. The original 190-step schedule decayed nearly to zero, so the continuation uses steps 191–300 of the 300-step cosine schedule, beginning at about 9.68e-6. The first 190 steps retain their original learning rates.
+
+New outputs stay under `runs/zero-e3-380/SIZE/variant-b-300`. Checkpoints are saved at steps 225, 250, 275 and 300. After training, each worker loads the original SFT and attaches the step-300 adapter for 250 matched conversations of 16 turns. It reuses the archived SFT, RL 100 and RL 190 scores. Use `python -m scripts.modal.extend --fetch` to download the available comparison reports. The receipt under `runs/zero-e3-380/continuation-300-*.json` identifies the detached job.
 
 ## Original frozen data
 

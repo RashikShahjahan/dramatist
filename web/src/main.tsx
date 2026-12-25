@@ -132,7 +132,7 @@ function App() {
         </button>
       </div>
       {!single && <nav>{models.map((m, i) => <button key={m.id} className={`tone${i}`} aria-pressed={active === i}
-        onClick={() => {activate(i); focus(false)}}>{'ABC'[i]} · {m.stage === 'api' ? 'API' : m.stage.toUpperCase()}</button>)}</nav>}
+        onClick={() => {activate(i); focus(false)}}>{m.source === 'Modal' ? m.size : 'ABC'[i]} · {m.stage.toUpperCase()}</button>)}</nav>}
       <div className={`panels count${focused ? 1 : models.length}`}>
         {models.map((model, i) => <Panel key={chat.id + model.id} {...{model, turns, single, busy, focused, pick}}
           index={i} visible={i === active} toggle={() => {activate(i); focus(!focused)

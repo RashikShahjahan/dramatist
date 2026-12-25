@@ -29,12 +29,12 @@ an optional fixed seed. Regenerate uses the current settings and the last
 prompt's original recipients. Export JSON includes the model IDs, settings
 and replies. Timings include model loading and network latency.
 
-### Compare all seven Zero checkpoints
+### Compare step 190 with epoch 3
 
-See [Serving Zero](zero-serving.md) for the local MLX catalog and
-private Modal setup. Run `python -m dramatist.chat.zero_weights` to check
-the pinned exports offline. After deploying, `dramatist playground --modal`
-routes comparisons through one private GPU worker.
+Run `dramatist playground --modal` to open with all three step-190 RL
+checkpoints. Under **Models**, choose a size pair and apply the selection to
+compare its SFT and RL replies. [Serving Zero](zero-serving.md) describes the
+private worker and the separate historical local catalog.
 
 ### Connect an OpenAI-compatible server
 
