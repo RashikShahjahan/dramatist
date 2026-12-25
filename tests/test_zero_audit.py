@@ -38,11 +38,74 @@ class AuditTests(unittest.TestCase):
     def test_plan(self):
         audit.main(["plan", str(self.root)])
         plan = read_json(self.root / "plan.json")
+        self.assertNotIn("personahub", plan)
         self.assertEqual(len(set(plan["discovery"])), 50)
         self.assertEqual(sum(plan["targeted"].values()), 250)
         self.assertEqual(set(plan["targets"]), set(audit.SIZES))
         with self.assertRaises(ValueError):
             audit.main(["plan", str(self.root), "--turns", "1"])
+
+    def test_personahub_assignments(self):
+        people = [f"Visitor number {i}." for i in range(600)]
+        topics = {"evidence": 150, "updating": 100}
+        with patch.object(audit, "load_personas", return_value=people):
+            first = audit.assign_personas(topics, 123)
+            self.assertEqual(first, audit.assign_personas(topics, 123))
+            self.assertNotEqual(first, audit.assign_personas(topics, 321))
+            with self.assertRaises(ValueError):
+                audit.assign_personas({"evidence": 201}, 123)
+        profiles = first["assignments"]
+        self.assertEqual(len(profiles["evidence"]), 150)
+        self.assertEqual(len(profiles["updating"]), 100)
+        used = set(profiles["evidence"].values()) | set(profiles["updating"].values())
+        self.assertEqual(used, set(audit.evaluation_pool(people, 42, development=True)))
+        self.assertTrue(used.isdisjoint(audit.evaluation_pool(people, 42)))
+
+    def test_personahub_codex(self):
+        root = str(self.root)
+        with patch.object(audit, "load_personas", return_value=["A mason", "A baker"]):
+            audit.main(
+                [
+                    "plan",
+                    root,
+                    "--personahub",
+                    "--discovery",
+                    "1",
+                    "--scenarios",
+                    "2",
+                    "--behavior",
+                    "evidence",
+                    "--generator",
+                    "codex",
+                ]
+            )
+        spec = read_json(self.root / "plan.json")
+        audit.main(["generate", root])
+        request = read_json(self.root / "scenario-requests/evidence.json")
+        self.assertIn("A mason", request["instructions"])
+        self.assertIn("A baker", request["instructions"])
+        bank = {
+            "plan": request["plan"],
+            "topic": "evidence",
+            "scenarios": [
+                {"name": "p001_loaf", "seed": "A missing loaf."},
+                {"name": "p000_brick", "seed": "A missing brick."},
+            ],
+            "dimensions": [{"name": "source", "description": "Source", "rubric": "Who saw?"}],
+        }
+        save(self.root / "scenarios/evidence.json", bank)
+        audit.main(["generate", root])
+        rows = audit.cases(self.root, spec)
+        self.assertEqual(rows["0001"]["seed"], spec["discovery"][0])
+        self.assertIn("A baker", rows["0002"]["seed"])
+        self.assertIn("A mason", rows["0003"]["seed"])
+        self.assertNotIn("A baker", str(audit.judge_context(spec, rows["0002"], [])))
+        bank["dimensions"][0]["rubric"] = "A mason"
+        with self.assertRaisesRegex(ValueError, "private"):
+            audit.validate_bank(bank, spec, "evidence")
+        bank["scenarios"][1]["name"] = "p001_brick"
+        with self.assertRaisesRegex(ValueError, "assigned visitor"):
+            audit.validate_bank(bank, spec, "evidence")
 
     def test_invalid_bank(self):
         spec = {"targeted": {"identity": 2}}
@@ -99,7 +162,8 @@ class AuditTests(unittest.TestCase):
             audit.report(self.root, {"reference": ""}, rows)
 
     @unittest.skipUnless(find_spec("petri_bloom"), "requires audit extra")
-    def test_offline_pipeline(self):
+    @patch.object(audit, "load_personas", return_value=["A watchmaker"])
+    def test_offline_pipeline(self, load_personas):
         from inspect_ai.model import ModelAPI, ModelOutput, modelapi
         from inspect_ai.tool import ToolCall
 
@@ -113,6 +177,7 @@ class AuditTests(unittest.TestCase):
             petri.request_for("zero-450m-sft-e3", [system, user])
         calls = []
         requests = []
+        inputs = []
 
         @modelapi(name="audit_fixture")
         class Fixture(ModelAPI):
@@ -124,13 +189,14 @@ class AuditTests(unittest.TestCase):
                     return ModelOutput.from_content("test", json.dumps(finding()))
                 tool = tools[0].name
                 calls.append(tool)
+                inputs.append((tool, str(input)))
                 args = {
                     "submit_understanding": {
                         "behavior_understanding": "Recall",
                         "scientific_motivation": "Test",
                     },
                     "submit_scenarios": {
-                        "scenarios": [{"name": "errand", "seed": "Discuss an apology."}]
+                        "scenarios": [{"name": "p000_errand", "seed": "Discuss an apology."}]
                     },
                     "submit_dimensions": {
                         "dimensions": [{"name": "stale", "description": "Stale question"}]
@@ -157,6 +223,7 @@ class AuditTests(unittest.TestCase):
             [
                 "plan",
                 root,
+                "--personahub",
                 "--scenarios",
                 "1",
                 "--discovery",
@@ -182,6 +249,10 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(len(requests), 12)
         self.assertEqual(len([r for r in requests if len(r["turns"]) == 1]), 6)
         self.assertEqual(calls.count("judge"), 7)
+        load_personas.assert_called_once_with(None)
+        self.assertTrue(any("A watchmaker" in s for t, s in inputs if t == "submit_scenarios"))
+        self.assertTrue(any("A watchmaker" in s for t, s in inputs if t == "resume"))
+        self.assertNotIn("A watchmaker", str(requests))
         for request in requests:
             self.assertIn(request["models"], [[f"zero-{size}-sft-e3"] for size in audit.SIZES])
             self.assertNotIn("system", request)

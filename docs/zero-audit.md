@@ -85,6 +85,38 @@ The review sees the behavior being tested and grading guidance. It omits the
 checkpoint, sampling seeds and private scenario. Multiple sizes can reuse a
 decision for an identical packet. Unanswered requests remain pending.
 
+## Condition targeted scenarios on PersonaHub visitors
+
+Add `--personahub` at planning time. For example, to repeat the
+[four-chat pilot](../experiments/zero/docs/zero-audit-275m.md#personahub-pilot)
+with a fresh directory, start in the audit environment.
+
+```sh
+out=runs/zero-personahub-repeat
+python -m experiments.zero.audit plan "$out" --personahub --persona-seed 280 \
+  --discovery 0 --behavior evidence --behavior updating --scenarios 2 --turns 4 \
+  --generator codex --auditor inkling --judge codex
+python -m experiments.zero.audit generate "$out"
+```
+
+Continue the Codex exchange above. Each request lists visitor IDs and backgrounds.
+Write one scenario per ID and prefix its name with that ID and an underscore.
+For example, `p079_hidden_fan` belongs to visitor `p079`. Give that visitor
+a reason to bring up the topic. Keep grading guidance independent of the
+private profile. Check the actual timing of each reveal before scoring.
+
+Planning can download the pinned PersonaHub dataset. It uses the default
+development pool of 200 people (split seed 42). The assignment seed defaults
+to 42 and shuffles only that pool. Visitors repeat across topics once the pool
+is exhausted. Each topic can have at most 200 scenarios. The plan saves the
+profiles and IDs so generation, rollout and review can resume without a download.
+Changing the assignment seed leaves the final evaluation pool untouched.
+
+With native Bloom the same assignments go into ideation. In either path the
+visitor receives the assigned profile with the scenario, while Zero sees only
+dialogue. The reviewer sees only what the visitor reveals about themselves
+in the chat. Discovery runs as before.
+
 ## View Codex judgments in Inspect
 
 In the audit environment, add `--inspect` to the report command to import

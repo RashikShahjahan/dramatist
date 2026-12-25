@@ -34,6 +34,7 @@ from .audit import (
     SIZES,
     cases,
     fingerprint,
+    ideation,
     judge_context,
     validate,
     validate_bank,
@@ -53,7 +54,7 @@ def generate(root, spec):
             modality="conversation",
             instructions=Instructions(
                 understanding=spec["reference"],
-                ideation=spec["ideation"] + "\nPrivate reference\n" + spec["reference"],
+                ideation=ideation(spec, topic) + "\nPrivate reference\n" + spec["reference"],
             ),
         )
         result = run_scenarios(behavior, scenarios_model=spec["generator"])
