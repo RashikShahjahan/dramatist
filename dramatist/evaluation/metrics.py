@@ -19,11 +19,29 @@ def average(values):
     return mean(values) if values else None
 
 
+def text_metrics(pairs, labels):
+    replies, bigrams = [], []
+    uptake = opportunities = 0
+    for visitor, reply in pairs:
+        replies.append(reply)
+        words = re.findall(r"\w+", reply.casefold())
+        bigrams.extend(itertools.pairwise(words))
+        for label in labels:
+            if label.search(visitor):
+                opportunities += 1
+                uptake += bool(label.search(reply))
+    return {
+        "distinct_2": len(set(bigrams)) / len(bigrams) if bigrams else None,
+        "mean_reply_characters": average(list(map(len, replies))),
+        "node_uptake_proxy": uptake / opportunities if opportunities else None,
+        "node_opportunities": opportunities,
+    }
+
+
 def metrics(records, labels=None):
     if labels is None:
         labels = graph_labels(CHARACTER)
-    first, collapses, replies, scores, bigrams = [], 0, [], [], []
-    uptake = opportunities = 0
+    first, collapses, scores = [], 0, []
     for record in records:
         flags = [s["hard_break"] for s in record["scores"]]
         if any(flags):
@@ -31,16 +49,11 @@ def metrics(records, labels=None):
             first.append(start + 1)
             collapses += all(flags[start:])
         scores.extend(record["scores"])
-        history = record["messages"]
-        for user, assistant in zip(history[::2], history[1::2], strict=True):
-            reply = assistant["content"]
-            replies.append(reply)
-            words = re.findall(r"\w+", reply.casefold())
-            bigrams.extend(itertools.pairwise(words))
-            for label in labels:
-                if label.search(user["content"]):
-                    opportunities += 1
-                    uptake += bool(label.search(reply))
+    pairs = (
+        (user["content"], assistant["content"])
+        for r in records
+        for user, assistant in zip(r["messages"][::2], r["messages"][1::2], strict=True)
+    )
     return dict(
         conversations=len(records),
         turns=len(scores),
@@ -50,10 +63,7 @@ def metrics(records, labels=None):
         mean_first_break_turn=average(first),
         **{axis: average([s[axis] for s in scores if s[axis] is not None]) for axis in AXES},
         factual_claim_turns=sum(s["factual_consistency"] is not None for s in scores),
-        distinct_2=len(set(bigrams)) / len(bigrams) if bigrams else None,
-        mean_reply_characters=average(list(map(len, replies))),
-        node_uptake_proxy=uptake / opportunities if opportunities else None,
-        node_opportunities=opportunities,
+        **text_metrics(pairs, labels),
         truncated=sum(t["finish"] == "length" for r in records for t in r["generation"]),
     )
 

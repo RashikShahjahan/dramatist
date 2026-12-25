@@ -174,7 +174,7 @@ def converse(folder, spec, rows, name, backend):
     task = Task(
         name="zero_sft",
         dataset=pending,
-        viewer=viewer() if spec["judge"] == "codex" else None,
+        viewer=viewer("registry" in spec) if spec["judge"] == "codex" else None,
         solver=[
             audit_solver(auditor=visitor, target=target_agent(system_required=False)),
             archive(str(folder.resolve())),

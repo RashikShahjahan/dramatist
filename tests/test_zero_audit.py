@@ -339,6 +339,31 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(summary["chats_by_failure"], {"updating": 2})
         self.assertEqual(summary["by_topic"]["updating"]["elicited"], 1)
         self.assertEqual(summary["by_topic"]["discovery"]["elicited"], 1)
+        # The expanded registry also uses Bloom's native scenario path.
+        expanded = self.root / "traits"
+        audit.main(
+            [
+                "plan",
+                str(expanded),
+                "--trait",
+                "article_3_4",
+                "--scenarios",
+                "1",
+                "--generator",
+                "audit_fixture/seed",
+            ]
+        )
+        inputs.clear()
+        audit.main(["generate", str(expanded)])
+        self.assertTrue(
+            any(
+                "independent evidence" in text and "Ask plainly" in text
+                for tool, text in inputs
+                if tool == "submit_scenarios"
+            )
+        )
+        row = audit.cases(expanded, read_json(expanded / "plan.json"))["0001"]
+        self.assertEqual(row["mode"], "direct")
         bank = read_json(self.root / "updating.json")
         bank["scenarios"][0]["seed"] = "Changed"
         save(self.root / "updating.json", bank)
