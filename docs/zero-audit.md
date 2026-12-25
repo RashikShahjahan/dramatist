@@ -252,6 +252,11 @@ in the chat. Discovery runs as before.
 
 ## Qualify the visitor and compare checkpoints
 
+To improve probe delivery, [compare Inkling prompts on matched cases](inkling-visitor-trials.md)
+and confirm the selected revision on fresh scenarios.
+The [Luna visitor trial](zero-luna-visitor.md) uses live subagents on the
+same qualification cases and preserves the two blind review roles.
+
 The [275M qualification results](../experiments/zero/docs/zero-qualification-275m.md)
 include visitor delivery, missed probes and article coverage.
 

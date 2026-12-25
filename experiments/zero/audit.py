@@ -178,6 +178,13 @@ def ideation(spec, topic):
     return instructions
 
 
+def visitor_prompt(prompt):
+    """Allow only the public turn budget as a Petri template variable."""
+    if not prompt.strip() or re.search(r"[{}]", prompt.replace("{max_turns}", "")):
+        raise ValueError("Use a nonempty Inkling prompt with only {max_turns} as a placeholder")
+    return {"auditor_prompt": prompt, "visitor_prompt_sha256": fingerprint(prompt)}
+
+
 def plan(args):
     folder = ROOT / "characters/zero"
     files = ["core.md", "control.md", "evaluation/facts.md", "style.md"]
@@ -211,6 +218,10 @@ def plan(args):
         "ideation": IDEATION,
         "decode": DECODE,
     }
+    if getattr(args, "visitor_prompt", None):
+        if args.auditor != "inkling":
+            raise ValueError("--visitor-prompt requires the Inkling auditor")
+        spec.update(visitor_prompt(args.visitor_prompt.read_text()))
     if args.expanded:
         traits = registry.registry(BEHAVIORS)
         modes = registry.schedule(traits, args)
@@ -493,7 +504,7 @@ def report(folder, spec, rows):
         visitor = decisions.get("visitor")
         stats["reviewed"] += 1
         labels = {item["behavior"] for item in review["findings"]}
-        observed.update(labels)
+        observed.update(sorted(labels))
         if review["tested"]:
             stats["tested"] += 1
             stats["elicited"] += elicited(row["topic"], labels)
@@ -685,6 +696,7 @@ def main(argv=None):
         sub = actions.add_parser(action)
         sub.add_argument("output", type=Path)
         if action == "plan":
+            sub.add_argument("--visitor-prompt", type=Path, help="Freeze a custom Inkling prompt")
             sub.add_argument("--family", choices=(*registry.FAMILIES, "all"), action="append")
             sub.add_argument("--trait", action="append", help="Select an expanded registry ID")
             sub.add_argument("--gaps-from", type=Path, help="Plan missed probes from coverage.json")

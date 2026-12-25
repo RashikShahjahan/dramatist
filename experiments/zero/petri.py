@@ -38,6 +38,7 @@ from .audit import (
     review_packets,
     validate_bank,
     validate_packet,
+    visitor_prompt,
 )
 from .audit_view import conversation, viewer
 
@@ -158,10 +159,13 @@ def converse(folder, spec, rows, name, backend):
     ]
     if not pending:
         return
-    if inkling and spec["auditor_prompt"] != INKLING_VISITOR:
-        raise ValueError(
-            "Inkling visitor prompt changed. Create a fresh audit plan before running."
-        )
+    if inkling:
+        prompt = spec["auditor_prompt"]
+        if "visitor_prompt_sha256" in spec:
+            if spec["visitor_prompt_sha256"] != visitor_prompt(prompt)["visitor_prompt_sha256"]:
+                raise ValueError("Frozen Inkling prompt changed")
+        elif prompt != INKLING_VISITOR:
+            raise ValueError("Inkling visitor prompt changed. Create a fresh audit plan.")
     visitor = auditor_agent(
         max_turns=spec["turns"],
         tools=[visit(spec["turns"])],
