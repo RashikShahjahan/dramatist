@@ -31,8 +31,8 @@ and untagged JSON separately. The improvement came from ordinary passages.
 Among accepted drafts, 52/210 used “sounds like”, up from 12/122. Watch
 for repeated phrasing and missed principles. The ordinary-only option was
 chosen after seeing these results. It needs a fresh test before treating
-its estimated performance as confirmed. Production uses Inkling self-review
-with retries, so production yields will differ.
+its estimated performance as confirmed. The [current generator](generation.md)
+uses Luna writers with Astra review and retries, so yields will differ.
 
 ## Dedicated relevant-passage results
 
@@ -70,11 +70,9 @@ These subgroup observations are exploratory. A spot check found that
 the judge accepted a draft questioning whether farm animals were miserable
 even though the passage explicitly said they were.
 
-Keep the original relevant writer. For a reproduction with separate
-writers, pass `--writer characters/zero/reflection-writer-inkling-r3.md`
-and `--ordinary-writer characters/zero/reflection-writer-inkling-v7.md`
-on a new generation plan. The dedicated evaluation covered R3 only on
-classifier-positive stories.
+The dedicated evaluation covered R3 only on classifier-positive stories.
+Use the historical Inkling runner below to reproduce these trials.
+The generation script's writer flags change Luna's prompts only.
 
 ## Run a trial on relevant passages
 

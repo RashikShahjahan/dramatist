@@ -9,7 +9,7 @@ conversations stay out of the pipeline. See the [reading guide](zero-constitutio
 ## Plan ten annotations
 
 From the repository root, prepare 100 stories with a budget of ten reflections.
-Planning makes no Tinker calls. Omit `--source` to download and verify the
+Planning starts no model workers. Omit `--source` to download and verify the
 2.23 GB training file on first use. The official validation file stays untouched.
 A local UTF-8 extract must contain complete stories separated by `<|endoftext|>`.
 
@@ -18,29 +18,68 @@ python -m experiments.zero.generate_pretraining --output runs/zero-spp-example \
   --source /path/to/TinyStoriesV2-GPT4-train.txt --limit 100 --attempts 5 --plan-only
 ```
 
-For generation, install the inkling extra and configure Tinker credentials.
-This step **sends every eligible prefix to Tinker for classification**.
-It uses `thinkingmachines/Inkling-2-Mini:peft:65536:free` for classification,
-writing and review. There is no paid fallback.
+## Model routing
+
+Every stage runs in a fresh context. The generator uses low reasoning
+effort and these fixed models and prompts.
+
+| Stage | Model | What it sees |
+| --- | --- | --- |
+| [Classification V4](../characters/zero/classifier-luna-v4.md) | `gpt-6-luna` | Every eligible prefix and the constitution with reading cues |
+| [Article verification](../characters/zero/article-verifier.md) | `gpt-6.3-astra` | Only flagged prefixes, with the constitution and reading cues. Luna's proposed IDs are hidden. |
+| [Relevant L5](../characters/zero/reflection-writer-luna-l5.md) or [ordinary O6](../characters/zero/reflection-writer-luna-o6.md) | `gpt-6-luna` | Selected prefix, final suggested articles, character references and any retry hint |
+| [Blind review](../characters/zero/reflection-judge.md) | `gpt-6.3-astra` | Prefix, first-person and third-person reflections with inline tags, character references and scoring rubric |
+
+See the [classifier comparison](zero-classifier-trial.md),
+[relevant writer trial](zero-luna-trial.md) and
+[ordinary writer trial](zero-luna-ordinary.md). One verifier and a separate
+judge handle each applicable item. The three-vote experimental reference
+is not part of generation.
+
+## Dispatch and resume
+
+The default `--dispatch codex` runs isolated `codex exec` workers. It
+requires an authenticated Codex CLI with access to both named models.
+The workers use a temporary directory, read-only sandbox and structured
+JSON output. Each call gets a new context. Story text travels over stdin.
+The CLI runs with user configuration ignored, apps and shell tools disabled
+and web search off. Credentials come from the local Codex login. Model or
+CLI failures stop the run. There is no Inkling or API fallback.
+
+After the planning step above, the following command starts model calls.
+The first stage sends every eligible prefix to Luna.
 
 ```sh
 python -m experiments.zero.generate_pretraining --output runs/zero-spp-example --resume
 ```
 
-Omitting both mode flags plans and runs. Default settings sample 4,150
-documents, attempt annotations on 10% rounded to the nearest document,
-allow four failures per item and run four concurrent requests. Use
-`--annotations N` for an exact attempt count or zero for a source-only
-baseline with no Tinker calls. Each writer and review request has one item
-by default. Use `--batch-size` to group planned stories within splits.
-Classification groups up to six prefixes per request independently.
+For native Codex chat subagents, add `--dispatch handoff` when creating
+the plan. This option persists on resume. Python writes requests to
+`jobs/STAGE/HASH/request.txt` and a JSON array of pending subagent
+arguments to `pending.json` in the output directory. Each entry specifies
+the model, reasoning effort, fresh context, task name and instructions.
+The coordinating Codex session dispatches those entries with
+`spawn_agent`, subject to its concurrency limit. Each subagent reads only
+its request and writes the requested JSON object to the neighboring
+`response.json`. The coordinator reruns the same resume command after
+each wave. Python consumes completed responses, checks IDs, and queues
+the next tasks. Missing responses leave jobs pending without consuming
+a retry. An empty pending array signals that export can finish. Python
+does not start chat subagents directly in this mode.
 
-To use the tuned prompt on ordinary passages, add
-`--ordinary-writer characters/zero/reflection-writer-inkling-v7.md` to a new
-plan. Relevant passages retain the default writer. To override the writer
-for both groups use `--writer PATH`. An ordinary override takes precedence.
-The plan stores these instructions and reuses them on resume. The constitution,
-classifier and reviewer stay fixed. See the [prompt trials](inkling-trials.md).
+Omitting both mode flags plans and runs. Defaults are 4,150 documents,
+an annotation attempt on 10% rounded to the nearest document, four
+failures per item and up to three concurrent CLI workers. Use
+`--annotations N` for a fixed attempt count, or zero for a source-only
+baseline with no model calls. Classification and verification each use
+up to 20 prefixes per request. Writing and review use up to 10 items per
+request by default. Use `--batch-size` to change this within 1–16.
+The generator groups selected stories by split and final classification.
+
+`--writer PATH` overrides both writers on a new plan. An explicit
+`--ordinary-writer PATH` takes precedence for ordinary passages. The plan
+stores prompts, model routing, dispatch mode and input hashes. Start a
+new output directory when switching from an earlier Inkling recipe.
 
 ## Selection and review
 
@@ -48,42 +87,41 @@ classifier and reviewer stay fixed. See the [prompt trials](inkling-trials.md).
    split by story into train, validation and test in an 80/10/10 ratio.
    Draw a pause with density rising over the first fifth, then constant.
    Snap to the closest interior sentence boundary by character offset.
-   Stories without one remain in the source corpus. All model calls see
-   only the prefix. The continuation is always hidden.
-2. A separate LLM call classifies which of Zero's principles apply to the
-   visible events. The classifier returns up to two article IDs or an empty
-   list for an ordinary passage. Invalid labels are retried. Exhaustion
-   stops the run for resume. The sampler draws half from each group by
-   document count, filling a shortfall from the other group. The split is
-   global, so individual train and evaluation proportions can vary.
-3. The [writer](../characters/zero/reflection-writer.md) and
-   [judge](../characters/zero/reflection-judge.md) adapt the templates in
-   [SPP Appendix H](https://arxiv.org/html/2608.13482v1#A8). Both see the
-   prefix, constitution, character references and [article-by-article
-   cues](../characters/zero/annotation-guidelines.md) adapted from
+   Stories without one remain in the source corpus. Every model sees
+   only the prefix. The continuation is hidden.
+2. Luna suggests up to two articles. An empty list goes directly to the
+   ordinary pool. Astra independently labels each positive passage.
+   Its answer can confirm, replace or clear the suggestions. Clearing
+   puts the passage in the ordinary pool. Invalid results are retried.
+   Exhaustion stops the run for resume. Only after verification does the
+   sampler draw half from each pool where possible, filling a shortfall
+   from the other pool. Individual split proportions can vary.
+3. Luna writes a factual note, a private first-person thought and the same
+   judgment in third person. All three must use matching inline article
+   IDs. The verified IDs are suggestions. The writer may disagree, and
+   the final judge checks the actual citations. Routine moments can go
+   uncited. The prompts and [article cues](../characters/zero/annotation-guidelines.md)
+   adapt [SPP Appendix H](https://arxiv.org/html/2608.13482v1#A8) and
    [Appendix I.2](https://arxiv.org/html/2608.13482v1#A9.SS2).
-   The writer alone sees classifier suggestions and may disagree. It writes
-   a factual note, a private first-person thought and the same judgment in
-   third person. All three use matching inline article IDs. Routine moments
-   can go uncited. There is no assistant prefill, pronoun check on the
-   thought or word count limit.
 4. Validate format, citations, voice constraints and duplicate openings.
-   In a separate call the judge grades both voices on relevance, specificity,
-   grounding and voice. It sees neither the factual note nor retry hints.
-   Require a mean of at least 4/5 over all eight scores and no score below 3.
-   Free Inkling reviews its own work here. Inspect the samples for factual
-   errors, weak citations and repetition before training.
+   A separate Astra judge grades both voices on relevance, specificity,
+   grounding and voice. It never gets the factual note, proposed or
+   verified article lists, writer identity or retry hints. Require a
+   mean of at least 4/5 over all eight scores and no score below 3.
+   A low score goes back to Luna. A malformed score retries the judge.
 
 ## Files and training
 
 Use one process per directory. Start a new directory for new settings or
-code. The plan fixes inputs and batch membership. Classification checkpoints
-retain individual labels. selection.json records counts and selected IDs.
+code. The plan fixes inputs and batch membership. Separate `classification/`
+and `verification/` checkpoints retain per-stage labels. `selection.json`
+records counts, corrections, dismissals and selected IDs.
 Completed generation stages are checkpointed. Repeating `--resume` on a
 complete run re-exports locally. usage.jsonl records model calls and retries.
 
 - samples.jsonl contains accepted prefixes, factual notes, both cited voices,
-  suggested and final articles and scores. The `reflection` field is the
+  Luna's `proposed_articles`, the post-verification `classifier_articles`,
+  actual cited `articles` and scores. The `reflection` field is the
   first-person thought with citations stripped. rejected.jsonl holds exhausted attempts
   and the last scored candidate when one exists.
   A rejected reflection never removes its source story.
@@ -98,8 +136,6 @@ complete run re-exports locally. usage.jsonl records model calls and retries.
 - Pass `--tokenizer PATH` with a local student tokenizer JSON containing
   atomic markers to count targets and measure reflection token share in
   summary.json. Document percentages and token percentages differ.
-  The API token budget covers the entire JSON response, including the
-  paraphrase. Truncated responses are retried.
 
 # Inspect Zero's character simulator
 

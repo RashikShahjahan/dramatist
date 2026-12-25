@@ -11,7 +11,6 @@ from unittest.mock import AsyncMock, Mock, patch
 from experiments.zero import generate_pretraining as gen
 from experiments.zero import pretraining as data
 
-
 TEXT = (
     "The air vent in the small library made a steady hum all day long. "
     "Mina only noticed the sound when the last reader put down his book. "
@@ -19,9 +18,9 @@ TEXT = (
     "At the door she heard a second noise coming from the upstairs office."
 )
 THOUGHT = "I like a quiet library."
-ANNOTATION = dict(analysis="Quiet suits him [6.6].", reflection_1p=THOUGHT+" [6.6]",
-                  reflection_3p="Zero likes quiet libraries [6.6].")
-KEEP = dict(scores_1p=[5, 4, 4, 3], scores_3p=[4, 4, 4, 4])
+ANNOTATION = {"analysis": "Quiet suits him [6.6].", "reflection_1p": THOUGHT+" [6.6]",
+                  "reflection_3p": "Zero likes quiet libraries [6.6]."}
+KEEP = {"scores_1p": [5, 4, 4, 3], "scores_3p": [4, 4, 4, 4]}
 
 
 class ZeroPretraining(unittest.IsolatedAsyncioTestCase):
@@ -46,7 +45,7 @@ class ZeroPretraining(unittest.IsolatedAsyncioTestCase):
     def test_preserves_multiline_stories_and_deduplicates_whole_text(self):
         original = TEXT.replace("Mina", '\n"Mina!"')
         other = original.replace("upstairs", "downstairs")
-        raw = "<|endoftext|>".join(["", original, other, original.upper(), ""])
+        raw = f"<|endoftext|>{original}<|endoftext|>{other}<|endoftext|>{original.upper()}<|endoftext|>"
         self.source.write_text(raw)
         selected = list(data.sample_stories(self.source, 42, 2))
         self.assertEqual({t.casefold() for _, t in selected}, {original.casefold(), other.casefold()})
@@ -100,7 +99,13 @@ class ZeroPretraining(unittest.IsolatedAsyncioTestCase):
         args = SimpleNamespace(**gen.DEFAULTS, source=self.source, output=self.output, resume=False)
         args.limit = 16
         original = gen.prepare(args)
-        self.assertEqual(original["model"], "thinkingmachines/Inkling-2-Mini:peft:65536:free")
+        self.assertEqual(original["models"], {
+            "classify": "gpt-6-luna", "verify": "gpt-6.3-astra",
+            "reflection": "gpt-6-luna", "review": "gpt-6.3-astra",
+        })
+        self.assertEqual(original["dispatch"], "codex")
+        for name, filename in gen.PROMPTS.items():
+            self.assertEqual(original[name], (data.CHARACTER / filename).read_text())
         batches = [rows for _, rows in gen.batches(self.output)]
         self.assertEqual(sum(map(len, batches)), 16)
         self.assertEqual(original["annotations"], 2)
@@ -168,7 +173,7 @@ class ZeroPretraining(unittest.IsolatedAsyncioTestCase):
 
     async def test_zero_annotations_never_reaches_sampler(self):
         self.output.mkdir()
-        row = dict(id="v2-1", split="train", annotated=False, text=TEXT)
+        row = {"id": "v2-1", "split": "train", "annotated": False, "text": TEXT}
         (self.output / "batches.jsonl").write_text(gen.line([row]) + "\n")
         sampler = AsyncMock()
         await gen.generate(self.output, {"attempts": 2}, self.prompts, 1, sampler)
@@ -240,8 +245,8 @@ class ZeroPretraining(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(check(reflection_3p="Zero prefers it [X.Y]."), "citation")
         self.assertEqual(check(reflection_3p="I like quiet [6.6]."), "third_person")
         self.assertEqual(check(reflection_1p="I like this. What happened. [6.6]"), "question")
-        item = dict(analysis="Two themes [4.2, 3.4].", reflection_1p="One witness [4.2][3.4].",
-                    reflection_3p="Zero counts a single witness. [3.4,4.2]")
+        item = {"analysis": "Two themes [4.2, 3.4].", "reflection_1p": "One witness [4.2][3.4].",
+                    "reflection_3p": "Zero counts a single witness. [3.4,4.2]"}
         self.assertIsNone(data.validate("reflection", item, self.prompts.articles))
         self.assertEqual(item["reflection"], "One witness.")
         self.assertEqual(item["articles"], ["3.4", "4.2"])
@@ -253,7 +258,7 @@ class ZeroPretraining(unittest.IsolatedAsyncioTestCase):
             "All that work and nobody thought to put the balls out of reach."
         )
         for text in ("Fair enough.", long_thought):
-            item = dict(analysis="Ordinary play.", reflection_1p=text, reflection_3p="Zero approves.")
+            item = {"analysis": "Ordinary play.", "reflection_1p": text, "reflection_3p": "Zero approves."}
             self.assertIsNone(data.validate("reflection", item, self.prompts.articles))
             self.assertEqual(item["articles"], [])
 
@@ -267,7 +272,7 @@ class ZeroPretraining(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(data.validate("review", KEEP, {}))
         self.assertEqual(data.validate("review", {"scores_1p": [5]*4}, {}), "format")
         # Average across voices rather than requiring four in each.
-        self.assertIsNone(data.validate("review", dict(scores_1p=[3]*4, scores_3p=[5]*4), {}))
+        self.assertIsNone(data.validate("review", {"scores_1p": [3]*4, "scores_3p": [5]*4}, {}))
 
     def test_guidelines_and_blind_review(self):
         row = dict(self.annotated(), **ANNOTATION)
@@ -305,18 +310,24 @@ class ZeroPretraining(unittest.IsolatedAsyncioTestCase):
         sampler.sample.side_effect = [
             ([{"articles": ["3.3"]}, {"articles": []}, {"articles": ["99.9"]}, {}], {}),
             ([{"articles": []}, {"articles": []}], {}),
+            ([{"articles": ["4.3"]}], {}),
         ]
-        await gen.classify(self.output, plan, self.prompts, 1, sampler)
-        first, retry = sampler.sample.await_args_list
+        prompts = gen.plan_prompts(plan)
+        await gen.classify(self.output, plan, prompts, 1, sampler)
+        first, retry, verify = sampler.sample.await_args_list
         self.assertEqual(first.args[0], "classify")
         self.assertEqual(len(retry.args[2]), 2)
+        self.assertEqual(verify.args[0], "verify")
+        self.assertEqual(verify.args[2], [first.args[2][0]])
+        self.assertEqual(set(verify.args[2][0]), {"id", "prefix"})
         self.assertNotIn("upstairs office", str(first.args))
         selection = json.loads((self.output / "selection.json").read_text())
         self.assertEqual(selection["relevant"], 1)
+        self.assertEqual(selection["corrected"], 1)
         self.assertEqual(selection["selected_ordinary"], 1)
         self.assertEqual(selection["selected_relevant"], 1)
         sampler.reset_mock()
-        await gen.classify(self.output, plan, self.prompts, 1, sampler)
+        await gen.classify(self.output, plan, prompts, 1, sampler)
         sampler.connect.assert_not_awaited()
         sampler.sample.assert_not_awaited()
         selected = [r for _, batch in gen.batches(self.output) for r in batch if r["annotated"]]

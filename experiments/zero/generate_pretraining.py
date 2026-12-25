@@ -1,4 +1,4 @@
-"""Annotate TinyStories V2 with Zero's constitution using free Inkling 2 Mini."""
+"""Annotate TinyStories V2 with Zero's constitution using Luna and Astra subagents."""
 
 import argparse
 import asyncio
@@ -15,11 +15,19 @@ from dramatist.common.profiles import read_json
 from dramatist.common.records import digest, save
 from dramatist.rl import inkling
 from experiments.zero import pretraining as data
+from experiments.zero import pretraining_agents as agents
 
-
+# The historical Inkling optimization runners import MODEL and Sampler directly.
 MODEL = "thinkingmachines/Inkling-2-Mini:peft:65536:free"
+RECIPE = "zero-luna-astra-v4"
+PROMPTS = {
+    "classifier": "classifier-luna-v4.md",
+    "verifier": "article-verifier.md",
+    "writer": "reflection-writer-luna-l5.md",
+    "ordinary_writer": "reflection-writer-luna-o6.md",
+}
 STAGES = ("reflection", "review")
-DEFAULTS = dict(seed=60707, batch_size=1, attempts=4, limit=4150, annotations=None)
+DEFAULTS = {"seed": 60707, "batch_size": 10, "attempts": 4, "limit": 4150, "annotations": None}
 
 
 def line(value):
@@ -41,25 +49,33 @@ def prepare(args):
         settings["annotations"] = (settings["limit"] + 5) // 10
     if settings["limit"] < 1 or not 0 <= settings["annotations"] <= settings["limit"]:
         raise ValueError("Use a positive limit and an annotation count between zero and limit")
-    inputs = [data.CHARACTER / f for f in data.REFERENCES]
-    inputs.extend([Path(__file__), Path(data.__file__), Path(inkling.__file__)])
+    if args.resume and previous.get("recipe") != RECIPE:
+        raise ValueError("Resume requires a Luna/Astra plan. Use a fresh output directory.")
+    inputs = [data.CHARACTER / f for f in data.REFERENCES if f != "reflection-writer.md"]
+    inputs.extend([Path(__file__), Path(data.__file__), Path(agents.__file__)])
     plan = dict(
-        settings, model=MODEL, recipe="zero-constitution-spp-v3",
+        settings,
+        models=agents.MODELS.copy(),
+        recipe=RECIPE,
+        effort=agents.EFFORT,
+        dispatch=getattr(args, "dispatch", None) or previous.get("dispatch", "codex"),
         hashes={p.name: digest(p) for p in inputs},
     )
-    for name in ("writer", "ordinary_writer"):
-        writer = getattr(args, name, None)
-        if writer is not None:
-            instruction = writer.read_text()
-            if not instruction.strip():
-                raise ValueError("Empty writer prompt")
-            plan[name] = instruction
-        elif name in previous:
+    for name, filename in PROMPTS.items():
+        override = getattr(args, name, None)
+        if name == "ordinary_writer" and not args.resume:
+            override = override or getattr(args, "writer", None)
+        if args.resume and override is None:
             plan[name] = previous[name]
+        else:
+            plan[name] = (override or data.CHARACTER / filename).read_text()
+        if not plan[name].strip():
+            raise ValueError(f"Empty {name} prompt")
+    plan["prompt_sha256"] = {
+        name: hashlib.sha256(plan[name].encode()).hexdigest() for name in PROMPTS
+    }
     manifest = output / "batches.jsonl"
     if args.resume:
-        if previous.get("recipe") != plan["recipe"]:
-            raise ValueError("Resume requires a Zero constitution plan. Use a fresh output directory.")
         plan["source"] = previous.get("source")
         if args.source and (not plan["source"] or digest(args.source) != plan["source"]["sha256"]):
             raise ValueError("TinyStories source differs from the saved plan")
@@ -87,57 +103,55 @@ def prepare(args):
     save(path, plan)
     size = sum(map(len, batches))
     annotations = settings["annotations"]
-    print(f"Planned {size:,} documents with {annotations:,} reflections in {len(batches):,} batches.")
+    print(
+        f"Planned {size:,} documents with {annotations:,} reflections in {len(batches):,} batches."
+    )
     return plan
 
 
-def batches(output):
+def planned_batches(output):
+    """Batch selected passages together instead of launching workers for sparse source batches."""
     selection = output / "selection.json"
-    chosen = read_json(selection)["chosen"] if selection.exists() else {}
+    info = read_json(selection) if selection.exists() else {}
+    chosen = info.get("chosen", {})
+    size = info.get("batch_size")
+    groups = defaultdict(list)
     with (output / "batches.jsonl").open() as f:
-        for i, raw in enumerate(f):
-            path = output / "checkpoints" / f"{i // 1000:04}" / f"{i:06}.json"
+        for raw in f:
             batch = json.loads(raw)
             for slot in batch:
                 slot.update(chosen.get(slot["id"], {}))
-            if path.exists():
-                rows = read_json(path)
-                if len(rows) != len(batch) or any(
-                    row[k] != v for row, slot in zip(rows, batch) for k, v in slot.items()
-                ):
-                    raise ValueError(f"Checkpoint does not match plan: {path}")
-            else:
-                rows = []
-                for slot in batch:
-                    stage = "reflection" if slot["annotated"] else "accepted"
-                    rows.append(dict(slot, round=0, errors=[], stage=stage))
-            yield path, rows
+                if size:
+                    group = groups[slot["split"], slot.get("selection")]
+                    group.append(slot)
+                    if len(group) == size:
+                        yield group.copy()
+                        group.clear()
+            if not size:
+                yield batch
+    for group in groups.values():
+        if group:
+            yield group
 
 
-def parse(text, size):
-    """Never assign another item's output by position if the teacher reordered a batch."""
-    text = text.strip()
-    if text.startswith(("```json\n", "```\n")) and text.endswith("```"):
-        text = text.split("\n", 1)[1][:-3]
-    obj = json.loads(text)
-    # Without a JSON prefill Inkling can return the lone item directly.
-    # Keep the same ID checks for all envelopes, including singleton responses.
-    if size == 1 and isinstance(obj, dict) and "id" in obj and "items" not in obj:
-        obj = {"items": [obj]}
-    elif isinstance(obj, list):
-        obj = {"items": obj}
-    if not isinstance(obj, dict) or not isinstance(obj.get("items"), list):
-        raise ValueError("Expected an items array")
-    result = {}
-    allowed = {str(i) for i in range(size)}
-    for item in obj["items"]:
-        if not isinstance(item, dict):
-            raise ValueError("Invalid item")
-        key = str(item.pop("id", ""))
-        if key in result or key not in allowed:
-            raise ValueError("Unexpected or repeated item id")
-        result[key] = item
-    return [result.get(str(i), {}) for i in range(size)]
+def batches(output):
+    for i, batch in enumerate(planned_batches(output)):
+        path = output / "checkpoints" / f"{i // 1000:04}" / f"{i:06}.json"
+        if path.exists():
+            rows = read_json(path)
+            if len(rows) != len(batch) or any(
+                row[k] != v for row, slot in zip(rows, batch) for k, v in slot.items()
+            ):
+                raise ValueError(f"Checkpoint does not match plan: {path}")
+        else:
+            rows = []
+            for slot in batch:
+                stage = "reflection" if slot["annotated"] else "accepted"
+                rows.append(dict(slot, round=0, errors=[], stage=stage))
+        yield path, rows
+
+
+parse = data.parse
 
 
 class Sampler:
@@ -162,8 +176,10 @@ class Sampler:
         if len(ids) + limit > 65536:
             raise ValueError("Request exceeds the free context limit")
         params = self.types.SamplingParams(
-            max_tokens=limit, temperature=0.8 if stage == "reflection" else 0.0,
-            stop=self.renderer.stop, seed=seed,
+            max_tokens=limit,
+            temperature=0.8 if stage == "reflection" else 0.0,
+            stop=self.renderer.stop,
+            seed=seed,
         )
         for retry in range(6):
             try:
@@ -180,7 +196,7 @@ class Sampler:
                     raise
                 await asyncio.sleep(2**retry)
         seq = response.sequences[0]
-        usage = dict(prompt=len(ids), output=len(seq.tokens), retries=retry)
+        usage = {"prompt": len(ids), "output": len(seq.tokens), "retries": retry}
         try:
             if seq.stop_reason != "stop":
                 raise ValueError("Truncated batch")
@@ -224,56 +240,105 @@ def advance(row, item, prompts, seen, attempts):
         row["stage"] = "reflection"
 
 
-async def classify(output, plan, prompts, concurrency, sampler):
-    """Score visible prefixes once. Checkpoint successful labels even on partial failure."""
-    def eligible():
-        with (output / "batches.jsonl").open() as f:
-            for raw in f:
-                yield from (r for r in json.loads(raw) if r["cut"] is not None)
+def eligible(output):
+    with (output / "batches.jsonl").open() as f:
+        for raw in f:
+            yield from (r for r in json.loads(raw) if r["cut"] is not None)
 
+
+async def label_pass(output, plan, prompts, concurrency, sampler, stage, source):
+    """Keep valid labels across retries. A missing handoff is never an ordinary vote."""
     labels = {}
     pending = []
-    folder = output / "classification"
+    agent_run = "models" in plan
+    folder = output / ("classification" if stage == "classify" else "verification")
     folder.mkdir(exist_ok=True)
-    for i, batch in enumerate(batched(eligible(), 6)):
+    for i, batch in enumerate(batched(source, 20 if agent_run else 6)):
         path = folder / f"{i:06}.json"
         saved = read_json(path) if path.exists() else {}
+        attempt = 0
+        if agent_run and path.exists():
+            attempt = saved["attempt"]
+            if saved["ids"] != [r["id"] for r in batch] or saved["model"] != plan["models"][stage]:
+                raise ValueError(f"Unmatched {stage} checkpoint: {path}")
+            saved = saved["labels"]
         if not saved.keys() <= {r["id"] for r in batch} or any(
-            data.classify_item({"articles": ids}, prompts.articles) is None for ids in saved.values()
+            data.classify_item({"articles": ids}, prompts.articles) is None
+            for ids in saved.values()
         ):
-            raise ValueError(f"Invalid classifier checkpoint: {path}")
+            raise ValueError(f"Invalid {stage} checkpoint: {path}")
         labels.update(saved)
         active = [r for r in batch if r["id"] not in saved]
         if active:
-            pending.append((path, saved, active))
+            pending.append((path, saved, active, [r["id"] for r in batch], attempt))
     connected = bool(pending)
     if connected:
         await sampler.connect()
+    waiting = False
 
     async def worker():
+        nonlocal waiting
         while pending:
-            path, saved, active = pending.pop()
-            for attempt in range(plan["attempts"]):
-                system, items = prompts.request("classify", active)
-                results, usage = await sampler.sample("classify", system, items, plan["seed"] + attempt)
-                usage.update(stage="classify", ids=[r["id"] for r in active], attempt=attempt)
+            path, saved, active, batch_ids, first = pending.pop()
+            for attempt in range(first, first + plan["attempts"]):
+                system, items = prompts.request(stage, active)
+                seed = plan["seed"] + attempt
+                if agent_run:
+                    seed = hashlib.sha256(line([stage, seed, batch_ids]).encode()).hexdigest()
+                start = time.monotonic()
+                answer = await sampler.sample(stage, system, items, seed)
+                if answer is None:
+                    waiting = True
+                    break
+                results, usage = answer
+                usage.update(stage=stage, ids=[r["id"] for r in active], attempt=attempt)
+                if agent_run:
+                    usage["seconds"] = round(time.monotonic() - start, 2)
                 with (output / "usage.jsonl").open("a") as f:
                     print(line(usage), file=f)
                 for r, item in zip(active, results, strict=True):
                     ids = data.classify_item(item, prompts.articles)
                     if ids is not None:
                         saved[r["id"]] = ids
-                save(path, saved)
+                checkpoint = saved
+                if agent_run:
+                    checkpoint = {
+                        "ids": batch_ids,
+                        "model": plan["models"][stage],
+                        "attempt": attempt + 1,
+                        "labels": saved,
+                    }
+                save(path, checkpoint)
                 active = [r for r in active if r["id"] not in saved]
                 if not active:
                     break
-            if active:
-                raise ValueError(f"Invalid classifier output for {path}. Resume to retry.")
+                if (attempt + 1) % plan["attempts"] == 0:
+                    raise ValueError(f"Invalid {stage} output for {path}. Resume to retry.")
             labels.update(saved)
 
     async with asyncio.TaskGroup() as group:
         for _ in range(min(concurrency, len(pending))):
             group.create_task(worker())
+    return (None if waiting else labels), connected
+
+
+async def classify(output, plan, prompts, concurrency, sampler):
+    """Luna screens eligible prefixes. Astra independently relabels flagged passages."""
+    labels, connected = await label_pass(
+        output, plan, prompts, concurrency, sampler, "classify", eligible(output)
+    )
+    if labels is None:
+        return None
+    if "models" in plan:
+        proposed = labels
+        flagged = (r for r in eligible(output) if proposed[r["id"]])
+        verified, used = await label_pass(
+            output, plan, prompts, concurrency, sampler, "verify", flagged
+        )
+        if verified is None:
+            return None
+        connected |= used
+        labels = {**proposed, **verified}
     relevant = sum(bool(v) for v in labels.values())
     candidates = labels
     if plan.get("relevant_only"):
@@ -282,14 +347,34 @@ async def classify(output, plan, prompts, concurrency, sampler):
         candidates = {k: v for k, v in labels.items() if v}
     chosen = data.select(candidates, plan["annotations"], plan["seed"])
     selected = sum(bool(labels[k]) for k in chosen)
-    result = dict(eligible=len(labels), relevant=relevant, ordinary=len(labels) - relevant,
-                  selected_relevant=selected, selected_ordinary=len(chosen) - selected, chosen=chosen)
+    result = {
+        "eligible": len(labels),
+        "relevant": relevant,
+        "ordinary": len(labels) - relevant,
+        "selected_relevant": selected,
+        "selected_ordinary": len(chosen) - selected,
+        "chosen": chosen,
+    }
+    if "models" in plan:
+        for key, slot in chosen.items():
+            slot["proposed_articles"] = proposed[key]
+        result.update(
+            batch_size=plan["batch_size"],
+            screened_positive=len(verified),
+            dismissed=len(verified) - relevant,
+            corrected=sum(
+                bool(ids) and set(ids) != set(proposed[k]) for k, ids in verified.items()
+            ),
+        )
     target = output / "selection.json"
     if target.exists() and result != read_json(target):
         raise ValueError("Classifier selection changed. Use a new output directory.")
     save(target, result)
-    print(f"Classified {len(labels)} prefixes. Selected {selected} relevant and "
-          f"{len(chosen) - selected} ordinary.", flush=True)
+    print(
+        f"Classified {len(labels)} prefixes. Selected {selected} relevant and "
+        f"{len(chosen) - selected} ordinary.",
+        flush=True,
+    )
     return connected
 
 
@@ -297,6 +382,8 @@ async def generate(output, plan, prompts, concurrency, sampler):
     connected = False
     if plan.get("annotations"):
         connected = await classify(output, plan, prompts, concurrency, sampler)
+        if connected is None:
+            return
     seen = set()
     pending = []
     for path, rows in batches(output):
@@ -312,15 +399,19 @@ async def generate(output, plan, prompts, concurrency, sampler):
     total = len(pending)
     pending.reverse()
     completed = 0
-    ordinary = plan_prompts({"writer": plan["ordinary_writer"]}) if "ordinary_writer" in plan else None
+    ordinary = (
+        plan_prompts({"writer": plan["ordinary_writer"]}) if "ordinary_writer" in plan else None
+    )
 
     async def worker():
         nonlocal completed
         while pending:
             path, rows = pending.pop()
             path.parent.mkdir(exist_ok=True, parents=True)
-            while any(row["stage"] in STAGES for row in rows):
-                for stage in STAGES:
+            waiting = False
+            while not waiting and any(row["stage"] in STAGES for row in rows):
+                # Drain already submitted reviews before regrouping any writer retries.
+                for stage in reversed(STAGES):
                     active = [r for r in rows if r["stage"] == stage]
                     if not active:
                         continue
@@ -335,7 +426,11 @@ async def generate(output, plan, prompts, concurrency, sampler):
                     draws = [(r["id"], r["seed"], r["round"]) for r in active]
                     seed = int(hashlib.sha256(line([stage, draws]).encode()).hexdigest()[:7], 16)
                     start = time.monotonic()
-                    results, usage = await sampler.sample(stage, system, items, seed)
+                    answer = await sampler.sample(stage, system, items, seed)
+                    if answer is None:
+                        waiting = True
+                        break
+                    results, usage = answer
                     for row, item in zip(active, results, strict=True):
                         advance(row, item, prompts, seen, plan["attempts"])
                     save(path, rows)
@@ -343,6 +438,8 @@ async def generate(output, plan, prompts, concurrency, sampler):
                     usage["seconds"] = round(time.monotonic() - start, 2)
                     with (output / "usage.jsonl").open("a") as f:
                         print(line(usage), file=f)
+            if waiting:
+                continue
             completed += 1
             if completed % 10 == 0 or completed == total:
                 print(f"Finished {completed:,}/{total:,} pending batches", flush=True)
@@ -378,8 +475,20 @@ def export(output, tokenizer=None):
                 stats["annotated"] += int(row["annotated"])
                 if row["annotated"]:
                     stats[row["selection"]] += 1
-                    sample = {k: row[k] for k in ("id", "split", "selection", "classifier_articles", *data.FIELDS, "scores")}
-                    sample["prefix"] = row["text"][:row["cut"]]
+                    sample = {
+                        k: row[k]
+                        for k in (
+                            "id",
+                            "split",
+                            "selection",
+                            "classifier_articles",
+                            *data.FIELDS,
+                            "scores",
+                        )
+                    }
+                    if "proposed_articles" in row:
+                        sample["proposed_articles"] = row["proposed_articles"]
+                    sample["prefix"] = row["text"][: row["cut"]]
                     print(line(sample), file=files["samples"])
                 print(line(row), file=files[split])
                 for stream in data.streams(row):
@@ -397,12 +506,22 @@ def export(output, tokenizer=None):
             stats["annotation_fraction"] = stats["annotated"] / stats["documents"]
         if stats["target_tokens"]:
             stats["zero_token_fraction"] = stats["zero_tokens"] / stats["target_tokens"]
-    save(output / "summary.json", dict(splits=counts, failed_attempts=errors))
+    save(output / "summary.json", {"splits": counts, "failed_attempts": errors})
     print(json.dumps(counts, indent=2))
 
 
 def plan_prompts(plan):
     prompts = data.Prompts()
+    if "models" in plan:
+        prompts.instructions["classify"] = plan["classifier"]
+        cues = (data.CHARACTER / "annotation-guidelines.md").read_text()
+        prompts.instructions["verify"] = (
+            cues
+            + "\n"
+            + plan["verifier"]
+            + "\nReturn only JSON with items. Each object must have the input id and articles, "
+            "an array of up to two article numbers as strings, or [] if ordinary."
+        )
     if "writer" in plan:
         prompts.instructions["reflection"] = plan["writer"]
     return prompts
@@ -412,17 +531,32 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--seed", type=int, help="Plan seed (default 60707)")
-    parser.add_argument("--source", type=Path, help=f"Local {data.FILENAME} instead of Hugging Face")
-    parser.add_argument("--writer", type=Path, help="Override writer instructions and freeze them in plan.json")
+    parser.add_argument(
+        "--source", type=Path, help=f"Local {data.FILENAME} instead of Hugging Face"
+    )
+    parser.add_argument(
+        "--writer", type=Path, help="Override writer instructions and freeze them in plan.json"
+    )
     parser.add_argument("--ordinary-writer", type=Path, help="Override only ordinary reflections")
     parser.add_argument("--annotations", type=int, help="Prefix count (default 10%% of stories)")
-    parser.add_argument("--batch-size", type=int, help="Items per teacher call (default 1)")
+    parser.add_argument(
+        "--batch-size", type=int, help="Items per writing or review call (default 10)"
+    )
     parser.add_argument("--attempts", type=int, help="Failure budget per slot (default 4)")
     parser.add_argument("--limit", type=int, help="Number of TinyStories documents (default 4150)")
-    parser.add_argument("--concurrency", type=int, default=4)
-    parser.add_argument("--tokenizer", type=Path, help="Local student tokenizer.json for target counts")
+    parser.add_argument("--concurrency", type=int, default=3)
+    parser.add_argument(
+        "--dispatch",
+        choices=("codex", "handoff"),
+        help="Isolated Codex workers (default) or native subagent tasks in pending.json",
+    )
+    parser.add_argument(
+        "--tokenizer", type=Path, help="Local student tokenizer.json for target counts"
+    )
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--plan-only", action="store_true", help="Prepare data without calling Tinker")
+    mode.add_argument(
+        "--plan-only", action="store_true", help="Prepare data without starting agents"
+    )
     mode.add_argument("--resume", action="store_true", help="Continue an existing plan")
     args = parser.parse_args()
     if args.concurrency < 1:
@@ -441,8 +575,10 @@ def main():
             ids = tokenizer.encode(token, add_special_tokens=False).ids
             if ids != [tokenizer.token_to_id(token)]:
                 parser.error(f"Missing atomic token {token}")
-    asyncio.run(generate(args.output, plan, plan_prompts(plan), args.concurrency, Sampler()))
-    export(args.output, tokenizer)
+    sampler = agents.Subagents(args.output, handoff=plan["dispatch"] == "handoff")
+    asyncio.run(generate(args.output, plan, plan_prompts(plan), args.concurrency, sampler))
+    if sampler.ready():
+        export(args.output, tokenizer)
 
 
 if __name__ == "__main__":

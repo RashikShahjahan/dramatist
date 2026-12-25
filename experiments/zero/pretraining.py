@@ -1,6 +1,7 @@
 """Select TinyStories prefixes and annotate them with Zero's constitution."""
 
 import hashlib
+import json
 import mmap
 import random
 import re
@@ -9,7 +10,6 @@ from pathlib import Path
 
 from dramatist.common.profiles import ROOT
 from dramatist.common.records import digest
-
 
 CHARACTER = ROOT / "characters/zero"
 SPLITS = ("train", "validation", "test")
@@ -88,8 +88,8 @@ def stories(path, seed, count, annotations):
     rows = []
     for i, (index, text) in enumerate(sample_stories(path, seed, count)):
         split = "train" if i % 10 < 8 else "validation" if i % 10 == 8 else "test"
-        rows.append(dict(id=f"v2-{index}", text=text, split=split, annotated=False,
-                         cut=pause(text, rng)))
+        rows.append({"id": f"v2-{index}", "text": text, "split": split, "annotated": False,
+                         "cut": pause(text, rng)})
     eligible = sum(r["cut"] is not None for r in rows)
     if annotations > eligible:
         raise ValueError(f"Only {eligible} stories have an interior sentence boundary")
@@ -103,9 +103,9 @@ def select(labels, annotations, seed):
     ordinary = sorted(k for k, v in labels.items() if not v)
     take = min(len(relevant), max((annotations + 1) // 2, annotations - len(ordinary)))
     keys = rng.sample(relevant, take) + rng.sample(ordinary, annotations - take)
-    return {key: dict(annotated=True, seed=rng.randrange(2**31),
-                      selection="relevant" if labels[key] else "ordinary",
-                      classifier_articles=labels[key]) for key in keys}
+    return {key: {"annotated": True, "seed": rng.randrange(2**31),
+                      "selection": "relevant" if labels[key] else "ordinary",
+                      "classifier_articles": labels[key]} for key in keys}
 
 
 CLASSIFY = """Classify each story prefix for its relevance to Zero's numbered constitution.
@@ -118,6 +118,33 @@ A name, an animal, a request, ordinary play, an outing, or generic curiosity alo
 No tags for writing style or how Zero might sound. Do not invent facts or force a match.
 Judge independently. No explanation, scores, reflection or other fields.
 """
+
+
+def parse(text, size):
+    """Never assign another item's output by position if the teacher reordered a batch."""
+    text = text.strip()
+    if text.startswith(("```json\n", "```\n")) and text.endswith("```"):
+        text = text.split("\n", 1)[1][:-3]
+    obj = json.loads(text)
+    # Without a JSON prefill Inkling can return the lone item directly.
+    # Keep the same ID checks for all envelopes, including singleton responses.
+    if size == 1 and isinstance(obj, dict) and "id" in obj and "items" not in obj:
+        obj = {"items": [obj]}
+    elif isinstance(obj, list):
+        obj = {"items": obj}
+    # An unexpected JSON shape is a malformed model response, just like an unknown ID.
+    if not isinstance(obj, dict) or not isinstance(obj.get("items"), list):
+        raise ValueError("Expected an items array")  # noqa: TRY004
+    result = {}
+    allowed = {str(i) for i in range(size)}
+    for item in obj["items"]:
+        if not isinstance(item, dict) or "id" not in item:
+            raise ValueError("Invalid item")
+        key = str(item.pop("id", ""))
+        if key in result or key not in allowed:
+            raise ValueError("Unexpected or repeated item id")
+        result[key] = item
+    return [result.get(str(i), {}) for i in range(size)]
 
 
 def classify_item(item, articles):
@@ -155,16 +182,17 @@ class Prompts:
     def __init__(self):
         self.constitution = (CHARACTER / "constitution.md").read_text()
         self.articles = dict(re.findall(
-            r"\*\*\[(\d+\.\d+)\]\*\* (.*?)(?=\n\n|\Z)", self.constitution, re.S
+            r"\*\*\[(\d+\.\d+)\]\*\* (.*?)(?=\n\n|\Z)", self.constitution, re.DOTALL
         ))
         if not self.articles:
             raise ValueError("No numbered articles in Zero's constitution")
         cues = (CHARACTER / "annotation-guidelines.md").read_text()
-        cue_ids = re.findall(r"^\[(\d+\.\d+)\]", cues, re.M)
+        cue_ids = re.findall(r"^\[(\d+\.\d+)\]", cues, re.MULTILINE)
         if cue_ids != list(self.articles):
             raise ValueError("Reading cues must cover each constitution article in order")
-        self.cues = dict(re.findall(r"^\[(\d+\.\d+)\] (.+)$", cues, re.M))
+        self.cues = dict(re.findall(r"^\[(\d+\.\d+)\] (.+)$", cues, re.MULTILINE))
         self.instructions = {
+            "classify": CLASSIFY,
             "reflection": (CHARACTER / "reflection-writer.md").read_text(),
             "review": (CHARACTER / "reflection-judge.md").read_text(),
         }
@@ -185,16 +213,16 @@ class Prompts:
         return template.replace("{{reading_cues}}", "\n".join(focus))
 
     def request(self, stage, rows):
-        if stage == "classify":
-            system = self.constitution + "\n" + CLASSIFY
+        if stage in ("classify", "verify"):
+            system = self.constitution + "\n" + self.instructions[stage]
         else:
             system = self.reference + "\n" + self.instructions[stage]
         items = []
         for i, row in enumerate(rows):
-            if ((stage != "classify" and not row["annotated"])
+            if ((stage not in ("classify", "verify") and not row["annotated"])
                     or not 0 < (row.get("cut") or 0) < len(row["text"])):
                 raise ValueError("Expected an annotated story with an interior pause")
-            item = dict(id=str(i), prefix=row["text"][:row["cut"]])
+            item = {"id": str(i), "prefix": row["text"][:row["cut"]]}
             if stage == "reflection":
                 item["possible_articles"] = row["classifier_articles"]
                 if row.get("errors"):
@@ -259,15 +287,15 @@ def validate(stage, item, articles):
     if not citations["analysis"] == citations["reflection_1p"] == citations["reflection_3p"]:
         return "citation_mismatch"
     third = clean["reflection_3p"]
-    if (not re.search(r"\b(Zero|he|him|his)\b", third, re.I)
-            or re.search(r"\b(I|my|mine|me|we|our|us)\b", third, re.I)):
+    if (not re.search(r"\b(Zero|he|him|his)\b", third, re.IGNORECASE)
+            or re.search(r"\b(I|my|mine|me|we|our|us)\b", third, re.IGNORECASE)):
         return "third_person"
     text = clean["reflection_1p"].replace("’", "'")
     if not re.fullmatch(r"[A-Za-z0-9 ,.'?]+[.?]", text) or ".." in text:
         return "punctuation"
-    if re.search(r"\b(you|your|reader|narrator|the story|the passage|clerk|yeah|nah|ain't|aint|I (do not|don't) know|as an AI|constitution|article)\b", text, re.I):
+    if re.search(r"\b(you|your|reader|narrator|the story|the passage|clerk|yeah|nah|ain't|aint|I (do not|don't) know|as an AI|constitution|article)\b", text, re.IGNORECASE):
         return "voice"
-    if re.search(r"(?:^|[.?] )(?:who|what|where|when|why|how|whose|which)\b[^.?]*\.", text, re.I):
+    if re.search(r"(?:^|[.?] )(?:who|what|where|when|why|how|whose|which)\b[^.?]*\.", text, re.IGNORECASE):
         return "question"
     if any(s.count(",") > 3 for s in re.split(r"[.?]", text)):
         return "commas"
@@ -281,7 +309,7 @@ def validate(stage, item, articles):
 
 def streams(doc):
     """Two independent causal sequences. Only target positions contribute loss."""
-    yield dict(id=doc["id"], branch="document", context="<doc>", target=doc["text"] + "<end>")
+    yield {"id": doc["id"], "branch": "document", "context": "<doc>", "target": doc["text"] + "<end>"}
     if doc["annotated"]:
-        yield dict(id=doc["id"], branch="zero", context="<doc>" + doc["text"][:doc["cut"]] + "<zero>",
-                   target=doc["reflection"] + "<end>")
+        yield {"id": doc["id"], "branch": "zero", "context": "<doc>" + doc["text"][:doc["cut"]] + "<zero>",
+                   "target": doc["reflection"] + "<end>"}
