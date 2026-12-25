@@ -32,7 +32,7 @@ Among accepted drafts, 52/210 used “sounds like”, up from 12/122. Watch
 for repeated phrasing and missed principles. The ordinary-only option was
 chosen after seeing these results. It needs a fresh test before treating
 its estimated performance as confirmed. The [current generator](generation.md)
-uses Luna writers with Astra review and retries, so yields will differ.
+uses Sol writers with Astra review and retries, so yields will differ.
 
 ## Dedicated relevant-passage results
 
@@ -72,7 +72,7 @@ even though the passage explicitly said they were.
 
 The dedicated evaluation covered R3 only on classifier-positive stories.
 Use the historical Inkling runner below to reproduce these trials.
-The generation script's writer flags change Luna's prompts only.
+The generation script's writer flags change Sol's prompts only.
 
 ## Run a trial on relevant passages
 

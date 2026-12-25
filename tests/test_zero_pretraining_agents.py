@@ -49,7 +49,7 @@ class AgentHandoffs(unittest.IsolatedAsyncioTestCase):
 
     async def test_end_to_end_handoff_and_blinding(self):
         (first,) = await self.step()
-        self.assertEqual(first[0], agents.LUNA)
+        self.assertEqual(first[0], agents.SOL)
         self.assertIn(self.plan["classifier"], first[1])
         self.assertEqual(await self.step(), [first])
         self.assertFalse((self.output / "selection.json").exists())
@@ -70,7 +70,7 @@ class AgentHandoffs(unittest.IsolatedAsyncioTestCase):
         selection = gen.read_json(self.output / "selection.json")
         self.assertEqual((selection["corrected"], selection["dismissed"]), (1, 1))
         for model, prompt, items, path in writers:
-            self.assertEqual(model, agents.LUNA)
+            self.assertEqual(model, agents.SOL)
             self.assertEqual(len(items), 1)
             relevant = items[0]["prefix"] == first[2][0]["prefix"]
             self.assertEqual(items[0]["possible_articles"], ["2.5"] if relevant else [])
@@ -184,10 +184,10 @@ class AgentHandoffs(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 [call.args[:2] for call in worker.await_args_list],
                 [
-                    (agents.LUNA, "classify"),
-                    (agents.LUNA, "reflection"),
+                    (agents.SOL, "classify"),
+                    (agents.SOL, "reflection"),
                     (agents.ASTRA, "review"),
-                    (agents.LUNA, "reflection"),
+                    (agents.SOL, "reflection"),
                     (agents.ASTRA, "review"),
                 ],
             )
@@ -210,6 +210,14 @@ class AgentHandoffs(unittest.IsolatedAsyncioTestCase):
         self.assertIn("--ephemeral", args)
         self.assertNotIn("private input", args)
         process.communicate.assert_awaited_once_with(b"private input")
+
+    def test_rejects_luna_recipe_before_resuming(self):
+        self.args.resume = True
+        old = {**self.plan, "recipe": "zero-luna-astra-v4"}
+        gen.save(self.output / "plan.json", old)
+        with self.assertRaisesRegex(ValueError, "fresh output directory"):
+            gen.prepare(self.args)
+        self.assertEqual(gen.read_json(self.output / "plan.json"), old)
 
     def test_plan_protects_backend_and_prompt(self):
         self.args.resume = True

@@ -99,12 +99,19 @@ class ZeroPretraining(unittest.IsolatedAsyncioTestCase):
         args = SimpleNamespace(**gen.DEFAULTS, source=self.source, output=self.output, resume=False)
         args.limit = 16
         original = gen.prepare(args)
+        self.assertEqual(original["recipe"], "zero-sol-astra-v1")
         self.assertEqual(original["models"], {
-            "classify": "gpt-6-luna", "verify": "gpt-6.3-astra",
-            "reflection": "gpt-6-luna", "review": "gpt-6.3-astra",
+            "classify": "gpt-6.2-sol", "verify": "gpt-6.3-astra",
+            "reflection": "gpt-6.2-sol", "review": "gpt-6.3-astra",
         })
         self.assertEqual(original["dispatch"], "codex")
-        for name, filename in gen.PROMPTS.items():
+        expected_prompts = {
+            "classifier": "classifier-sol-focus.md",
+            "verifier": "article-verifier.md",
+            "writer": "reflection-writer-sol-precision.md",
+            "ordinary_writer": "reflection-writer-sol-cadence.md",
+        }
+        for name, filename in expected_prompts.items():
             self.assertEqual(original[name], (data.CHARACTER / filename).read_text())
         batches = [rows for _, rows in gen.batches(self.output)]
         self.assertEqual(sum(map(len, batches)), 16)

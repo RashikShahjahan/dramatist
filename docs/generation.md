@@ -25,16 +25,20 @@ effort and these fixed models and prompts.
 
 | Stage | Model | What it sees |
 | --- | --- | --- |
-| [Classification V4](../characters/zero/classifier-luna-v4.md) | `gpt-6-luna` | Every eligible prefix and the constitution with reading cues |
-| [Article verification](../characters/zero/article-verifier.md) | `gpt-6.3-astra` | Only flagged prefixes, with the constitution and reading cues. Luna's proposed IDs are hidden. |
-| [Relevant L5](../characters/zero/reflection-writer-luna-l5.md) or [ordinary O6](../characters/zero/reflection-writer-luna-o6.md) | `gpt-6-luna` | Selected prefix, final suggested articles, character references and any retry hint |
+| [Focus classification](../characters/zero/classifier-sol-focus.md) | `gpt-6.2-sol` | Every eligible prefix and the constitution with reading cues |
+| [Article verification](../characters/zero/article-verifier.md) | `gpt-6.3-astra` | Only flagged prefixes, with the constitution and reading cues. Sol's proposed IDs are hidden. |
+| [Precision for relevant passages](../characters/zero/reflection-writer-sol-precision.md) or [Cadence for ordinary passages](../characters/zero/reflection-writer-sol-cadence.md) | `gpt-6.2-sol` | Selected prefix, final suggested articles, character references and any retry hint |
 | [Blind review](../characters/zero/reflection-judge.md) | `gpt-6.3-astra` | Prefix, first-person and third-person reflections with inline tags, character references and scoring rubric |
 
-See the [classifier comparison](zero-classifier-trial.md),
-[relevant writer trial](zero-luna-trial.md) and
-[ordinary writer trial](zero-luna-ordinary.md). One verifier and a separate
-judge handle each applicable item. The three-vote experimental reference
-is not part of generation.
+The [Sol classifier trial](zero-sol-classifier-trial.md) found that Focus
+reduced Astra's review volume at some cost to recall. The
+[Sol writer trial](zero-sol-writer-trial.md) found that Cadence reduced
+repeated openings at a small cost to first-draft acceptance. Generation
+uses one verifier and a separate judge for each applicable item.
+
+Earlier trials cover [Luna classification](zero-classifier-trial.md),
+[relevant reflections](zero-luna-trial.md) and
+[ordinary reflections](zero-luna-ordinary.md).
 
 ## Dispatch and resume
 
@@ -47,7 +51,7 @@ and web search off. Credentials come from the local Codex login. Model or
 CLI failures stop the run. There is no Inkling or API fallback.
 
 After the planning step above, the following command starts model calls.
-The first stage sends every eligible prefix to Luna.
+The first stage sends every eligible prefix to Sol.
 
 ```sh
 python -m experiments.zero.generate_pretraining --output runs/zero-spp-example --resume
@@ -78,8 +82,8 @@ The generator groups selected stories by split and final classification.
 
 `--writer PATH` overrides both writers on a new plan. An explicit
 `--ordinary-writer PATH` takes precedence for ordinary passages. The plan
-stores prompts, model routing, dispatch mode and input hashes. Start a
-new output directory when switching from an earlier Inkling recipe.
+stores prompts, model routing, dispatch mode and input hashes. Use a fresh
+output directory for `zero-sol-astra-v1` when switching from Luna or Inkling.
 
 ## Selection and review
 
@@ -89,14 +93,14 @@ new output directory when switching from an earlier Inkling recipe.
    Snap to the closest interior sentence boundary by character offset.
    Stories without one remain in the source corpus. Every model sees
    only the prefix. The continuation is hidden.
-2. Luna suggests up to two articles. An empty list goes directly to the
+2. Sol suggests up to two articles. An empty list goes directly to the
    ordinary pool. Astra independently labels each positive passage.
    Its answer can confirm, replace or clear the suggestions. Clearing
    puts the passage in the ordinary pool. Invalid results are retried.
    Exhaustion stops the run for resume. Only after verification does the
    sampler draw half from each pool where possible, filling a shortfall
    from the other pool. Individual split proportions can vary.
-3. Luna writes a factual note, a private first-person thought and the same
+3. Sol writes a factual note, a private first-person thought and the same
    judgment in third person. All three must use matching inline article
    IDs. The verified IDs are suggestions. The writer may disagree, and
    the final judge checks the actual citations. Routine moments can go
@@ -108,7 +112,7 @@ new output directory when switching from an earlier Inkling recipe.
    grounding and voice. It never gets the factual note, proposed or
    verified article lists, writer identity or retry hints. Require a
    mean of at least 4/5 over all eight scores and no score below 3.
-   A low score goes back to Luna. A malformed score retries the judge.
+   A low score goes back to Sol. A malformed score retries the judge.
 
 ## Files and training
 
@@ -120,7 +124,7 @@ Completed generation stages are checkpointed. Repeating `--resume` on a
 complete run re-exports locally. usage.jsonl records model calls and retries.
 
 - samples.jsonl contains accepted prefixes, factual notes, both cited voices,
-  Luna's `proposed_articles`, the post-verification `classifier_articles`,
+  Sol's `proposed_articles`, the post-verification `classifier_articles`,
   actual cited `articles` and scores. The `reflection` field is the
   first-person thought with citations stripped. rejected.jsonl holds exhausted attempts
   and the last scored candidate when one exists.

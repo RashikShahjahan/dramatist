@@ -1,4 +1,4 @@
-"""Annotate TinyStories V2 with Zero's constitution using Luna and Astra subagents."""
+"""Annotate TinyStories V2 with Zero's constitution using Sol and Astra subagents."""
 
 import argparse
 import asyncio
@@ -19,12 +19,12 @@ from experiments.zero import pretraining_agents as agents
 
 # The historical Inkling optimization runners import MODEL and Sampler directly.
 MODEL = "thinkingmachines/Inkling-2-Mini:peft:65536:free"
-RECIPE = "zero-luna-astra-v4"
+RECIPE = "zero-sol-astra-v1"
 PROMPTS = {
-    "classifier": "classifier-luna-v4.md",
+    "classifier": "classifier-sol-focus.md",
     "verifier": "article-verifier.md",
-    "writer": "reflection-writer-luna-l5.md",
-    "ordinary_writer": "reflection-writer-luna-o6.md",
+    "writer": "reflection-writer-sol-precision.md",
+    "ordinary_writer": "reflection-writer-sol-cadence.md",
 }
 STAGES = ("reflection", "review")
 DEFAULTS = {"seed": 60707, "batch_size": 10, "attempts": 4, "limit": 4150, "annotations": None}
@@ -50,7 +50,7 @@ def prepare(args):
     if settings["limit"] < 1 or not 0 <= settings["annotations"] <= settings["limit"]:
         raise ValueError("Use a positive limit and an annotation count between zero and limit")
     if args.resume and previous.get("recipe") != RECIPE:
-        raise ValueError("Resume requires a Luna/Astra plan. Use a fresh output directory.")
+        raise ValueError("Resume requires a Sol/Astra plan. Use a fresh output directory.")
     inputs = [data.CHARACTER / f for f in data.REFERENCES if f != "reflection-writer.md"]
     inputs.extend([Path(__file__), Path(data.__file__), Path(agents.__file__)])
     plan = dict(
@@ -323,7 +323,7 @@ async def label_pass(output, plan, prompts, concurrency, sampler, stage, source)
 
 
 async def classify(output, plan, prompts, concurrency, sampler):
-    """Luna screens eligible prefixes. Astra independently relabels flagged passages."""
+    """Sol screens eligible prefixes. Astra independently relabels flagged passages."""
     labels, connected = await label_pass(
         output, plan, prompts, concurrency, sampler, "classify", eligible(output)
     )
