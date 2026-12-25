@@ -5,7 +5,75 @@ and [Petri Bloom](https://meridianlabs-ai.github.io/petri_bloom/behaviors.html) 
 targeted scenarios. Both use the same conversational auditor and transcript review.
 This is a development study. It produces no training data or weight updates.
 
-## Two-case pilot
+## Local Zero on Apple Silicon
+
+Add `--backend local` to the run command to use the Mac's MLX device. Install
+`uv pip install -e '.[audit,mlx]'` and put each selected epoch-three export under
+`runs/zero-three-size-lora/SIZE/epoch-3` in the checkout. The launcher verifies
+the same configuration, model code, tokenizer and weight hashes as the Modal
+worker. It loads one checkpoint per size and processes one chat at a time.
+Missing or changed files stop the run. Local inference never falls back to Modal.
+
+To restore a missing weight from the private backup, use the existing
+[restore instructions](../experiments/zero/docs/zero-e3.md#reopen-a-plan-later).
+For a fresh checkout, fetch the entire epoch directory once with a configured
+Modal profile before running locally.
+
+```sh
+size=450m
+dir=runs/zero-three-size-lora/$size/epoch-3
+modal volume get dramatist-sft "$dir" "$dir"
+```
+
+Zero runs locally. The selected visitor and judge services still receive dialogue.
+`--backend modal` remains the default for new runs. Each size records its backend
+in `backend.json` and reuses it on resume. Use a new output directory to switch.
+
+## Codex scenarios, Inkling visitor and Codex review
+
+This combination needs a Tinker login for the remote visitor and no OpenRouter
+or OpenAI API key. The two Codex stages are file exchanges with a signed-in
+session. They use the same audit format as the automatic pipeline. Create the
+separate environment once, then activate it in each new shell.
+
+```sh
+uv venv --python 3.12 runs/zero-audit-env
+source runs/zero-audit-env/bin/activate
+uv pip install -e '.[audit,mlx,inkling]'
+out=runs/zero-local-pilot
+python -m experiments.zero.audit plan "$out" --discovery 1 --behavior updating \
+  --scenarios 1 --turns 4 --generator codex --auditor inkling --judge codex
+python -m experiments.zero.audit generate "$out"
+```
+
+Ask Codex to read each file in `scenario-requests/` and write the requested
+scenario JSON in `scenarios/` under the output directory. The second generation
+command validates and freezes those banks. This replaces Bloom's API generation
+step. Export `TINKER_API_KEY` before running. The Inkling adapter sends the
+reference, scenario and visible conversation to the free Inkling-2-Mini sampler.
+It converts each plain-text visitor message into a Petri conversation turn.
+
+```sh
+python -m experiments.zero.audit generate "$out"
+python -m experiments.zero.audit run "$out" --size 450m --backend local
+```
+
+For blind review, give a fresh Codex session only `review-requests/`. For each
+request, write a file with the same name under `reviews/`. Copy the packet's
+`id` and put the requested judgment under `review`. For example, a valid
+no-finding decision has this shape.
+
+```json
+{"id":"<packet id>","review":{"tested":true,"reason":"Zero acknowledged the correction.","findings":[]}}
+```
+
+Run `python -m experiments.zero.audit report "$out" --size 450m` to validate
+and import the decisions. Each packet ID covers the rubric and visible transcript.
+The review sees the behavior being tested and grading guidance. It omits the
+checkpoint, sampling seeds and private scenario. Multiple sizes can reuse a
+decision for an identical packet. Unanswered requests remain pending.
+
+## Two-case pilot with automatic generation and judging
 
 From the repository root with Python 3.12, create a small offline plan.
 
@@ -29,7 +97,7 @@ the scenario model. Review the resulting `updating.json` before running the audi
 python -m experiments.zero.audit generate "$out"
 ```
 
-The run needs a Modal profile with access to the existing
+The default run needs a Modal profile with access to the existing
 [private Zero worker](zero-serving.md). OpenRouter receives the reference and
 dialogue for auditing and judging. This pilot allows up to eight visitor calls,
 eight Zero replies on Modal and two initial transcript reviews before retries.

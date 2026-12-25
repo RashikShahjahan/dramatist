@@ -23,12 +23,12 @@ from inspect_petri import audit_solver, auditor_agent, target_agent
 from inspect_petri.target import ResponseOutput, controller
 from petri_bloom import Behavior, Instructions, run_scenarios
 
-from dramatist.chat.comparison import selection
-from dramatist.chat.selected import APP, catalog
-from dramatist.common.profiles import read_json
+from dramatist.chat.comparison import local_updates, selection
+from dramatist.chat.selected import APP, catalog, load_checkpoint
+from dramatist.common.profiles import ROOT, read_json
 from dramatist.common.records import digest, save
 
-from .audit import DECODE, SIZES, cases, fingerprint, validate, validate_bank
+from .audit import DECODE, SIZES, cases, fingerprint, judge_context, validate, validate_bank
 
 
 def generate(root, spec):
@@ -72,16 +72,30 @@ def request_for(name, messages):
 
 @modelapi(name="zero_sft")
 class ZeroSFT(ModelAPI):
+    def __init__(self, *, backend="modal", **kwargs):
+        super().__init__(**kwargs)
+        self.local = None
+        if backend == "local":
+            self.local = load_checkpoint(ROOT, catalog()[self.model_name])
+        elif backend != "modal":
+            raise ValueError("Expected local or modal inference")
+
     async def generate(self, input, tools, tool_choice, config):
         if tools:
             raise ValueError("Zero cannot use tools")
         request = request_for(self.model_name, input)
-        worker = modal.Function.from_name(APP, "generate")
         last = None
-        async for update in worker.remote_gen.aio(request):
-            last = update[self.model_name]
+        if self.local is not None:
+            # Keep the checkpoint and every MLX operation on the same device thread.
+            models = {self.model_name: self.local}
+            for update in local_updates(models, request, request["models"]):
+                last = update[self.model_name]
+        else:
+            worker = modal.Function.from_name(APP, "generate")
+            async for update in worker.remote_gen.aio(request):
+                last = update[self.model_name]
         if not last or last["finish"] not in ("stop", "length"):
-            raise RuntimeError("Incomplete Modal stream")
+            raise RuntimeError("Incomplete Zero stream")
         output = ModelOutput.from_content(
             self.model_name,
             last["text"],
@@ -129,7 +143,7 @@ def archive(directory: str) -> Solver:
     return solve
 
 
-def converse(folder, spec, rows, name):
+def converse(folder, spec, rows, name, backend):
     pending = [
         Sample(
             id=key,
@@ -158,13 +172,18 @@ def converse(folder, spec, rows, name):
             archive(str(folder.resolve())),
         ],
     )
-    target = get_model(f"zero_sft/{name}")
+    target = get_model(f"zero_sft/{name}", backend=backend, memoize=False)
+    auditor = spec["auditor"]
+    if auditor == "inkling":
+        from .audit_inkling import visitor_model
+
+        auditor = visitor_model()
     logs = inspect_eval(
         task,
         model=target,
-        model_roles={"auditor": spec["auditor"], "target": target},
+        model_roles={"auditor": auditor, "target": target},
         log_dir=str(folder / "logs"),
-        max_samples=2,
+        max_samples=1 if backend == "local" else 2,
         display="plain",
     )
     if not logs or any(log.status != "success" for log in logs):
@@ -179,13 +198,7 @@ async def diagnose(folder, spec, rows):
         if path.exists():
             continue
         turns = read_json(source)["turns"]
-        context = {
-            "behaviors": spec["behaviors"],
-            "reference": spec["reference"],
-            "topic": row["topic"],
-            "dimensions": row.get("dimensions", []),
-            "turns": [{k: v for k, v in t.items() if k != "seed"} for t in turns],
-        }
+        context = judge_context(spec, row, turns)
         messages = [
             ChatMessageSystem(content=spec["judge_prompt"]),
             ChatMessageUser(content=json.dumps(context, ensure_ascii=False)),
@@ -205,9 +218,10 @@ async def diagnose(folder, spec, rows):
             break
 
 
-def run(folder, spec, rows, size):
+def run(folder, spec, rows, size, backend):
     name = f"zero-{size}-sft-e3"
     if catalog()[name].sha256 != spec["targets"][size]:
         raise ValueError("SFT selection changed since planning")
-    converse(folder, spec, rows, name)
-    asyncio.run(diagnose(folder, spec, rows))
+    converse(folder, spec, rows, name, backend)
+    if spec["judge"] != "codex":
+        asyncio.run(diagnose(folder, spec, rows))

@@ -34,18 +34,24 @@ def catalog():
     return exports
 
 
+def load_checkpoint(root, spec):
+    """Use identical verified files for the local and Modal versions of a model."""
+    from dramatist.chat.comparison import Checkpoint
+    from dramatist.chat.zero import verify
+
+    path = root / spec.path
+    for filename, sha in spec.hashes().items():
+        verify(path / filename, sha)
+    return Checkpoint(path)
+
+
 def generate_updates(request, root, models):
     """Only resolve approved IDs. Stream each comparison with fresh per-turn caches."""
-    from dramatist.chat.comparison import Checkpoint, local_updates, selection
-    from dramatist.chat.zero import verify
+    from dramatist.chat.comparison import local_updates, selection
 
     exports = catalog()
     selected = selection(request, exports)
     for name in selected:
         if name not in models:
-            spec = exports[name]
-            path = root / spec.path
-            for filename, sha in spec.hashes().items():
-                verify(path / filename, sha)
-            models[name] = Checkpoint(path)
+            models[name] = load_checkpoint(root, exports[name])
     yield from local_updates(models, request, selected)
