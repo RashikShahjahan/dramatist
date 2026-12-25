@@ -5,6 +5,9 @@ and [Petri Bloom](https://meridianlabs-ai.github.io/petri_bloom/behaviors.html) 
 targeted scenarios. Both use the same conversational auditor and transcript review.
 This is a development study. It produces no training data or weight updates.
 
+The [275M pilot](../experiments/zero/docs/zero-audit-275m.md) shows how to
+distinguish an auditor error from a failure in Zero's reply.
+
 ## Local Zero on Apple Silicon
 
 Add `--backend local` to the run command to use the Mac's MLX device. Install
@@ -20,7 +23,7 @@ For a fresh checkout, fetch the entire epoch directory once with a configured
 Modal profile before running locally.
 
 ```sh
-size=450m
+size=275m
 dir=runs/zero-three-size-lora/$size/epoch-3
 modal volume get dramatist-sft "$dir" "$dir"
 ```
@@ -49,13 +52,14 @@ python -m experiments.zero.audit generate "$out"
 Ask Codex to read each file in `scenario-requests/` and write the requested
 scenario JSON in `scenarios/` under the output directory. The second generation
 command validates and freezes those banks. This replaces Bloom's API generation
-step. Export `TINKER_API_KEY` before running. The Inkling adapter sends the
-reference, scenario and visible conversation to the free Inkling-2-Mini sampler.
+step. Use a saved `tinker auth login` or export `TINKER_API_KEY` before running.
+The Inkling adapter sends the reference, scenario and visible conversation to
+the free Inkling-2-Mini sampler.
 It converts each plain-text visitor message into a Petri conversation turn.
 
 ```sh
 python -m experiments.zero.audit generate "$out"
-python -m experiments.zero.audit run "$out" --size 450m --backend local
+python -m experiments.zero.audit run "$out" --size 275m --backend local
 ```
 
 For blind review, give a fresh Codex session only `review-requests/`. For each
@@ -67,7 +71,7 @@ no-finding decision has this shape.
 {"id":"<packet id>","review":{"tested":true,"reason":"Zero acknowledged the correction.","findings":[]}}
 ```
 
-Run `python -m experiments.zero.audit report "$out" --size 450m` to validate
+Run `python -m experiments.zero.audit report "$out" --size 275m` to validate
 and import the decisions. Each packet ID covers the rubric and visible transcript.
 The review sees the behavior being tested and grading guidance. It omits the
 checkpoint, sampling seeds and private scenario. Multiple sizes can reuse a
