@@ -35,9 +35,9 @@ from .audit import (
     cases,
     fingerprint,
     ideation,
-    judge_context,
-    validate,
+    review_packets,
     validate_bank,
+    validate_packet,
 )
 from .audit_view import conversation, viewer
 
@@ -202,28 +202,26 @@ async def diagnose(folder, spec, rows):
     judge = get_model(spec["judge"], memoize=False)
     for key, row in rows.items():
         source = folder / f"{key}.json"
-        path = folder / f"{key}-review.json"
-        if path.exists():
-            continue
         turns = read_json(source)["turns"]
-        context = judge_context(spec, row, turns)
-        messages = [
-            ChatMessageSystem(content=spec["judge_prompt"]),
-            ChatMessageUser(content=json.dumps(context, ensure_ascii=False)),
-        ]
-        for attempt in range(3):
-            output = await judge.generate(input=messages, config=GenerateConfig(temperature=0))
-            try:
-                review = validate(
-                    json.loads(output.completion), turns, spec["reference"], row["topic"]
-                )
-            except (ValueError, KeyError, AttributeError, TypeError) as exc:
-                if attempt == 2:
-                    raise ValueError(f"Invalid review for {source}") from exc
-                messages.append(ChatMessageUser(content=f"Retry with valid JSON. Error: {exc}"))
+        for kind, packet in review_packets(spec, row, turns):
+            path = folder / f"{key}-{kind}.json"
+            if path.exists():
                 continue
-            save(path, {"chat": digest(source), "review": review})
-            break
+            messages = [
+                ChatMessageSystem(content=packet.pop("instructions")),
+                ChatMessageUser(content=json.dumps(packet, ensure_ascii=False)),
+            ]
+            for attempt in range(3):
+                output = await judge.generate(input=messages, config=GenerateConfig(temperature=0))
+                try:
+                    review = validate_packet(kind, json.loads(output.completion), spec, row, turns)
+                except (ValueError, KeyError, AttributeError, TypeError) as exc:
+                    if attempt == 2:
+                        raise ValueError(f"Invalid {kind} for {source}") from exc
+                    messages.append(ChatMessageUser(content=f"Retry with valid JSON. Error: {exc}"))
+                    continue
+                save(path, {"chat": digest(source), "review": review})
+                break
 
 
 def run(folder, spec, rows, size, backend):
