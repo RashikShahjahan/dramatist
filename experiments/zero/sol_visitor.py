@@ -268,6 +268,11 @@ def run(root, group, names):
     for key, row in rows.items():
         for folder, prompt in systems.values():
             jobs.append((folder, key, row, prompt))
+    run_jobs(jobs, turns, checkpoint)
+
+
+def run_jobs(jobs, turns, checkpoint):
+    """Execute a frozen set of live cases with a single local Zero sampler."""
     workers = int(os.environ.get("ZERO_SOL_WORKERS", "6"))
     # All MLX operations are serialized on one thread, even with parallel visitors.
     with (
@@ -287,15 +292,27 @@ def run(root, group, names):
 
         def visit(job):
             folder, key, row, prompt = job
-            for attempt in range(4):
+            stalled = 0
+            previous = -1
+            while True:
                 try:
                     conversation(folder, key, row, prompt, turns, respond)
                     return folder.name, key
                 except (ConnectionError, queue.Empty, BrokenPipeError) as exc:
-                    print(folder.name, key, "session interrupted", type(exc).__name__, flush=True)
-                    if attempt == 3:
+                    saved = len(list((folder / "sessions" / key).glob("*.visitor.json")))
+                    stalled = stalled + 1 if previous == saved else 1
+                    previous = saved
+                    print(
+                        folder.name,
+                        key,
+                        "session interrupted",
+                        type(exc).__name__,
+                        saved,
+                        flush=True,
+                    )
+                    if stalled >= 12:
                         raise
-                    time.sleep(3 * 2**attempt)
+                    time.sleep(min(3 * stalled, 30))
 
         pending = [pool.submit(visit, job) for job in jobs]
         try:

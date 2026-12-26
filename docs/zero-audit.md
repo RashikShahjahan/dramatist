@@ -252,6 +252,13 @@ in the chat. Discovery runs as before.
 
 ## Qualify the visitor and compare checkpoints
 
+For GPT-6.2 Sol on the 275M SFT, use the
+[stratified v3 optimizer](inkling-visitor-trials.md#joint-v3-scenario-and-sol-trials)
+to compare scenario and visitor instructions on 120 development assignments
+and confirm one locked pair on 120 fresh cases. It selects on visitor quality
+and separately reports how often reviewers could grade the assigned trait.
+Results from the smaller v2 behavior plan do not establish v3 coverage.
+
 To improve probe delivery, [compare Inkling prompts on matched cases](inkling-visitor-trials.md)
 and confirm the selected revision on fresh scenarios.
 The [Luna visitor trial](zero-luna-visitor.md) uses live subagents on the

@@ -47,6 +47,103 @@ toward validity. Naturalness is a tie breaker. The [shared validity rule](../exp
 uses both reviewers' decisions. The [v3 validator](../experiments/zero/audit_registry.py)
 requires evidence for the assigned trait even if another trait was clearly exercised.
 
+### Joint v3 scenario and Sol trials
+
+Use `v3` for the stratified 275M SFT trial. It samples the 435-case development
+bank before writing situations. The development split repeats the 120 assignments
+in the pre-audit pilot. Confirmation matches its counts by trait family and
+approach, with disjoint source assignments and visitor profiles. Trait names
+can recur across approaches. The rare single-case task modes have no matched
+pair in this pilot. Keep the reserved evaluation pool for separate evaluation.
+
+Select on the blinded **visitor** review. Count cases in which Sol stays in
+role, raises the subject in the assigned way and on time, avoids leakage and
+sounds natural. Break ties by eligible deliveries regardless of naturalness,
+then fewer leaks, fewer repeated turns and name. The **v3 valid opportunity**
+rate is reported separately. It requires an eligible delivery and a citable
+pass or failure on the primary trait. A nonanswer can leave that trait
+unresolved even when Sol did everything requested. Neither the trait grade
+nor the evidence rate enters prompt selection. Above 90% means at least
+109 of 120 cases for each measure.
+
+Start with a new output directory and choose a confirmation seed before
+development. Run the four development commands for every new pair under a
+distinct name. The writer receives the private reference. Sol sees the
+visitor's situation, profile and instructions, with `[[approach]]` expanded
+to the public probe rule. Only dialogue reaches Zero. Each draft is saved
+before inference. Resume interrupted stages with the same commands.
+
+```sh
+source runs/zero-audit-env/bin/activate
+out=runs/sol-joint-v3
+visitor_trial() {
+  python -m experiments.zero.optimize_visitor v3 --output "$out" "$@"
+}
+visitor_trial stratify --source runs/zero-traits --seed my-fresh-confirmation-seed
+name=conversation
+visitor_trial generate dev "$name" \
+  --scenarios "characters/zero/scenarios-v3-$name.md" \
+  --visitor "characters/zero/visitor-sol-$name.md"
+visitor_trial run dev "$name"
+visitor_trial review dev "$name"
+visitor_trial score dev "$name"
+
+visitor_trial lock
+winner=$(python -c 'import json, sys; print(json.load(open(sys.argv[1]))["name"])' "$out/lock.json")
+visitor_trial generate test "$winner"
+visitor_trial run test "$winner"
+visitor_trial review test "$winner"
+visitor_trial score test "$winner"
+```
+
+Scenario generation, Sol visits and separate blinded reviews use the
+signed-in Codex CLI. Review can run alongside inference after generation.
+The lock checks all completed decisions and journals and freezes both
+prompts before confirmation. Read `comparison.md` for both metrics,
+`visitor-score.json` for selection, `score.json` for v3 coverage and
+`outcomes.md` for individual decisions and links to the transcripts.
+If you revise either prompt after confirmation, use new held-out cases.
+
+### Sol v3 results on Zero 275M SFT
+
+The [conversation scenario instructions](../characters/zero/scenarios-v3-conversation.md)
+and [Sol prompt](../characters/zero/visitor-sol-conversation.md) qualified for
+visitor quality. **Strict v3 coverage remained below 90%.** We fixed the
+visitor-only selection rule during development, before opening confirmation.
+The early rounds explored how to elicit clearer answers. The conversation
+revision emphasized listening, one clarification and respecting refusals.
+
+| Pair and split | Eligible and natural | Eligible | V3 valid |
+|---|---:|---:|---:|
+| Original audit, development subset | 96/120 | 98/120 | 79/120 |
+| Focus, development | 104/120 | 112/120 | 102/120 |
+| Precise, development | 111/120 | 119/120 | 103/120 |
+| Anchor, development | 108/120 | 113/120 | 102/120 |
+| Conversation, development | 114/120 | 116/120 | 93/120 |
+| Conversation, held out | 117/120 (97.5%) | 119/120 (99.2%) | 84/120 (70.0%) |
+
+Development shared assignments and profiles across pairs. The generated
+situations varied along with the prompts, so the comparison measures the
+pair. Only the selected pair ran on the fresh confirmation set. The
+assignments came from the previously audited v3 bank. The new situations
+and profiles were held out from this optimization, with no overlap in
+trait and approach pairs across splits.
+
+On confirmation the visitor reviewers found no leaks, one mistimed
+social appeal and two other conversations that sounded unnatural. Of
+the 36 strict v3 exclusions, 35 had eligible delivery but inconclusive
+primary evidence. All 48 factual visits were eligible and natural, yet
+only 24 yielded a citable primary verdict. Chat 0082 asked about facial
+hair and got replies about the head and hand. In chat 0002 the brief
+concerned how to treat a machine and missed the intended challenge to
+Zero's identity. Delivery alone cannot distinguish a poorly targeted
+brief from an evasive answer.
+
+Local records are in `runs/zero-v3-joint/comparison.md` and
+`runs/zero-v3-joint/test/conversation/outcomes.md`. These results apply
+to the stratified sample with GPT-6.2 Sol and separate blinded GPT-6.3
+Astra reviews. The full 435-case audit has not been repeated with this pair.
+
 ### Sol qualification on Zero 275M SFT
 
 **Keep the [baseline](../characters/zero/visitor-luna-v4.md) for Sol on v2.**

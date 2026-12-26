@@ -424,7 +424,15 @@ def comparison(root, group, rows, results, name):
 
 
 def main(argv=None):
+    import sys
+
+    args = sys.argv[1:] if argv is None else argv
+    if args and args[0] == "v3":
+        from . import visitor_v3
+
+        return visitor_v3.main(args[1:])
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.epilog = "For stratified joint trials use optimize_visitor v3 --help."
     parser.add_argument("--output", required=True, type=Path)
     commands = parser.add_subparsers(dest="action", required=True)
     init = commands.add_parser("prepare")
