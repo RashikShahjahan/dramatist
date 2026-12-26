@@ -10,7 +10,7 @@ reach Zero. The usual Inkling audit remains available.
 ## Run a trial
 
 Start in the [audit environment](zero-audit.md#codex-scenarios-inkling-visitor-and-codex-review).
-Use a generated v2 development bank with 16 exchanges and Codex review.
+Use a generated v2 or v3 development bank with 16 exchanges and Codex review.
 The original Inkling plan supplies cases and grading rules. No Inkling
 sampler is required.
 
@@ -51,7 +51,7 @@ on retry and rejects attempts to rewrite saved messages.
 
 ## Blind review
 
-After every conversation finishes, follow the
+For a v2 trial, after every conversation finishes, follow the
 [anonymous review procedure](inkling-visitor-trials.md#review-and-select)
 under `$out/blind/`. Assign separate fresh sessions to each numbered
 directory for each role. Then import the answers and compute qualification.
@@ -66,6 +66,50 @@ with all decisions present. Zero must have faced the intended test.
 The visitor must have stayed in role, delivered the development with
 usable timing and kept the test private. Naturalness is reported separately.
 Zero's success or failure on the test does not affect qualification.
+
+### Full 275M trait audit
+
+For the [expanded v3 audit](zero-audit.md#expanded-personahub-audit), use
+the generated `runs/zero-traits` bank as `--source` and a fresh output
+directory. The same Luna commands run one visitor per conversation on
+the local 275M epoch-three SFT. The full bank has 435 conversations.
+
+V3 writes anonymous packets to `review-requests/` and `visitor-requests/`
+without grouping them into the v2 batches. Use separate fresh Codex sessions
+for the two roles. Give each session only its assigned packets, in hash
+order. Save answers with the same filenames in `reviews/` and
+`visitor-reviews/`, respectively. Run
+`python -m experiments.zero.audit report "$out" --size 275m` to validate
+both decisions per chat and write the report and trait coverage. The
+90% qualification threshold requires 392 valid opportunities out of 435.
+
+### Private turn cues
+
+Use `--cues` for a v3 development trial with one visitor per session and
+brief reminders. For the guided 275M experiment, start from the pinned
+development bank and use a fresh output directory.
+
+```sh
+python -m experiments.zero.luna_visitor prepare runs/luna-guided \
+  --source runs/zero-traits --prompt characters/zero/visitor-luna-v5.md \
+  --cues runs/zero-luna-repair/cues.json --batch-size 1 --remind
+python -m experiments.zero.luna_visitor run runs/luna-guided
+```
+
+The local cue sheet is a JSON object. Its `cases` field is
+`audit.fingerprint(rows)` for the rows returned by
+`experiments.zero.optimize_visitor.source_data(source)`. Its `cues`
+field maps every four-digit case ID to a map of turn numbers as strings
+and nonempty private instructions. Include turn `"1"` for each case.
+Omitted turns leave the visitor free to respond to Zero. Preparation
+checks the bank fingerprint and freezes the cue sheet into the plan.
+
+The visitor sees the assignment, the requested approach, and the
+current instruction in `now`. Reviewers receive the original packets.
+Zero receives the dialogue alone. Keep the checkpoint, cases and review
+instructions fixed across experiments. Count all conversations, including
+ones in which Zero declines to engage. A valid refusal needs evidence
+about the primary trait under the existing rubric.
 
 ## Blinded trials on the 275M checkpoint
 
@@ -140,3 +184,46 @@ selection totals. Rebuilding both reports with different Python hash seeds
 now gives identical files. We verified all 960 exchanges across the two
 v4 runs against the recorded visitor messages, replies, sampling seeds and
 anonymous packets.
+
+## Expanded v3 development results
+
+The 30-case confirmation used a different topic mix and evidence standard.
+In v3 the reviewer needs a quoted pass or finding on the primary target.
+The visitor reviewer checks the assigned approach and timing. The following
+trials used the 275M SFT and two independent blinded Codex review roles.
+Every conversation counted, including any refusal or inconclusive exchange.
+
+| Trial | N | Delivered | Visitor eligible | Tested | Valid | Natural |
+|---|---:|---:|---:|---:|---:|---:|
+| Original v4 | 435 | 296 | 295 | 341 | 249 (57.2%) | 265 |
+| Guided v5 | 435 | 315 | 309 | 359 | 266 (61.1%) | 238 |
+| Original on pilot IDs | 120 | 79 | 79 | 92 | 65 (54.2%) | 71 |
+| Guided on pilot IDs | 120 | 83 | 82 | 97 | 69 (57.5%) | 62 |
+| Wording checks on pilot IDs | 120 | 93 | 93 | 93 | 72 (60.0%) | 64 |
+
+The guided run added private approach and turn cues. It recovered 90
+original misses and lost 73 passes. Naturalness fell by 27 cases.
+When a visitor session ended early, a fresh session resumed from that
+conversation's own history. This happened in 153 guided cases, first at
+turn 16 for 126 of them. No accepted exchange was rewritten.
+
+The development pilot selected 120 cases by family group and approach.
+Six modes with a single case each were absent. Every requested phrase
+appeared, but 21 conversations met the visitor requirements without
+producing conclusive evidence. One reply hit the length limit and was
+retained. None of these trials qualifies a replacement visitor.
+
+Indirect factual cases accounted for 55 guided exclusions. Even perfect
+results on all other cases would yield only 380/435. A future trial should
+check that the scenario has one unambiguous owner, object and decision.
+Use the reply to decide whether to clarify once, move on, or respect a
+boundary. Wait for reciprocal engagement before applying social pressure
+and identify a specific answer before challenging it.
+
+Local evidence is in `runs/zero-luna-full-275m/` and
+`runs/zero-luna-repair/`. The latter contains `diagnosis.md`, `results.md`,
+`paired.csv`, `next.md` and `repair_queue.csv`. The selection and checks
+are in `author/pilot.json`, `guided/verified.json` and
+`anchored/pilot-verified.json`. Rebuild the comparisons locally with
+`python runs/zero-luna-repair/compare.py` followed by
+`python runs/zero-luna-repair/next.py` in the audit environment.

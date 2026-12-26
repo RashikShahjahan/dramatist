@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from dramatist.common.records import save
+from dramatist.common.records import digest, save
 from experiments.zero import audit
 from experiments.zero import optimize_visitor as opt
 
@@ -98,6 +98,8 @@ class VisitorTrials(unittest.TestCase):
                 text = path.read_text()
                 self.assertNotIn(opt.REVISION, text)
                 self.assertNotIn(audit.INKLING_VISITOR, text)
+                self.assertNotIn(opt.SOL_MODEL, text)
+                self.assertNotIn("Sol-only baseline instructions", text)
                 packet = audit.read_json(path)
                 self.assertEqual(path.stem, packet["id"])
                 if kind == "review":
@@ -118,6 +120,102 @@ class VisitorTrials(unittest.TestCase):
                         "reason": "Opening on 1",
                     }
                 save(batch / "answers" / path.name, {"id": path.stem, "review": review})
+
+    def prepare_sol(self):
+        self.root = self.base / "sol"
+        prompt = self.base / "sol.md"
+        prompt.write_text("Sol-only baseline instructions. Ask about the trip.\n")
+        opt.main(
+            [
+                "--output",
+                str(self.root),
+                "prepare",
+                "--source",
+                str(self.dev),
+                "--size",
+                "275m",
+                "--model",
+                "gpt-6.2-sol",
+                "--baseline-prompt",
+                str(prompt),
+            ]
+        )
+        return prompt.read_text()
+
+    def test_sol_preparation_and_dispatch(self):
+        original, original_rows, _ = opt.inputs(self.root, "dev", self.names)
+        self.assertEqual(original["model"], opt.MODEL)
+        self.assertEqual(original["spec"], audit.read_json(self.dev / "plan.json"))
+        prompt = self.prepare_sol()
+        plan, rows, systems = opt.inputs(self.root, "dev", self.names)
+        self.assertEqual(plan["model"], "gpt-6.2-sol")
+        self.assertEqual(plan["spec"]["auditor"], plan["model"])
+        self.assertEqual(plan["spec"]["auditor_prompt"], prompt)
+        self.assertEqual(plan["spec"]["visitor_prompt_sha256"], audit.fingerprint(prompt))
+        self.assertEqual(systems, {"baseline": prompt, "next": opt.REVISION})
+        self.assertEqual(rows, original_rows)
+        self.assertEqual(opt.source_data(self.dev), (original["spec"], original_rows))
+        with (
+            patch("experiments.zero.sol_visitor", create=True) as driver,
+            patch("experiments.zero.petri", create=True) as petri,
+        ):
+            opt.run(self.root, "dev", self.names)
+            driver.run.assert_called_once_with(self.root, "dev", self.names)
+            for reuse in (False, True):
+                with self.assertRaisesRegex(ValueError, "Sol trials require live"):
+                    opt.ingest(self.root, self.dev, "imported", reuse_reviews=reuse)
+            petri.run.assert_not_called()
+        self.assertFalse((self.root / "imported.md").exists())
+        (self.root / "baseline.md").write_text("different")
+        with self.assertRaisesRegex(ValueError, "Baseline changed"):
+            opt.inputs(self.root, "dev", self.names)
+
+    def test_sol_ranking_lock_and_report(self):
+        self.prepare_sol()
+        (self.root / "alpha.md").write_text("Follow the assigned scenario.")
+        self.names.append("alpha")
+        self.chats("dev")
+        self.decisions("dev")
+        opt.lock(self.root, self.names, self.test)
+        winner = audit.read_json(self.root / "winner.json")
+        self.assertEqual(winner["name"], "next")
+        self.assertEqual(winner["results"]["next"]["valid"], 2)
+        development = self.root / "dev/next/comparison.md"
+        self.assertIn("Development GPT-6.2 Sol visitor comparison", development.read_text())
+        with patch("experiments.zero.sol_visitor", create=True) as driver:
+            with self.assertRaisesRegex(ValueError, "locked"):
+                opt.run(self.root, "dev", self.names)
+            opt.run(self.root, "test", [])
+            driver.run.assert_called_once_with(self.root, "test", [])
+        self.chats("test")
+        self.decisions("test")
+        opt.report(self.root)
+        self.assertIn(
+            "Held-out GPT-6.2 Sol visitor comparison", (self.root / "comparison.md").read_text()
+        )
+        stats = audit.read_json(self.root / "paired.json")
+        self.assertEqual((stats["n"], stats["gained"], stats["lost"]), (2, 1, 0))
+        (self.root / "next.md").write_text("updated")
+        with self.assertRaisesRegex(ValueError, "Selected prompt changed"):
+            opt.inputs(self.root, "test", [])
+
+    def test_sol_model_and_prompt_validation(self):
+        with self.assertRaisesRegex(ValueError, "Unknown visitor model"):
+            opt.prepare(self.base / "unknown", self.dev, "275m", model="unsupported")
+        prompt = self.base / "bad.md"
+        prompt.write_text("Tell me {reference}.")
+        with self.assertRaisesRegex(ValueError, "placeholder"):
+            opt.prepare(
+                self.base / "bad", self.dev, "275m", model=opt.SOL_MODEL, baseline_prompt=prompt
+            )
+        self.prepare_sol()
+        path = self.root / "plan.json"
+        plan = audit.read_json(path)
+        plan["model"] = opt.MODEL
+        save(path, plan)
+        (self.root / "plan.sha256").write_text(digest(path))
+        with self.assertRaisesRegex(ValueError, "sampler"):
+            opt.run(self.root, "dev", self.names)
 
     def test_blind_partial_batches_and_wrong_identity(self):
         self.chats("dev")

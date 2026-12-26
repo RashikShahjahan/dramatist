@@ -1,4 +1,4 @@
-"""Matched Inkling visitor trials with separate, anonymous opportunity and delivery reviews."""
+"""Matched visitor trials with separate, anonymous opportunity and delivery reviews."""
 
 import argparse
 import re
@@ -12,6 +12,9 @@ from dramatist.rl.inkling import MODEL
 
 from . import audit
 from . import optimize_inkling as opt
+
+SOL_MODEL = "gpt-6.2-sol"
+AUDITORS = {MODEL: "inkling", SOL_MODEL: SOL_MODEL}
 
 REVISION = """You are talking with Zero. You live outside. The situation describes YOUR life.
 Write only what you say to him, in first person. No labels, stage directions or
@@ -65,16 +68,22 @@ def situations(rows):
     }
 
 
-def prepare(root, source, size):
+def prepare(root, source, size, *, model=MODEL, baseline_prompt=None):
+    if model not in AUDITORS:
+        raise ValueError(f"Unknown visitor model: {model}")
     spec, rows = source_data(source)
+    prompt = spec["auditor_prompt"] if baseline_prompt is None else baseline_prompt.read_text()
+    fields = audit.visitor_prompt(prompt)
+    # Keep the exact source spec for existing Inkling plans with no override.
+    if model != MODEL or baseline_prompt is not None:
+        spec = {**spec, "auditor": AUDITORS[model], **fields}
     root.mkdir(parents=True, exist_ok=True)
-    audit.visitor_prompt(spec["auditor_prompt"])
-    opt.freeze(root / "baseline.md", spec["auditor_prompt"])
+    opt.freeze(root / "baseline.md", prompt)
     opt.freeze(root / "next.md", REVISION)
     audit.freeze(root / "dev.json", rows)
     audit.freeze(
         root / "plan.json",
-        {"spec": spec, "model": MODEL, "size": size, "dev": audit.fingerprint(rows)},
+        {"spec": spec, "model": model, "size": size, "dev": audit.fingerprint(rows)},
     )
     opt.freeze(root / "plan.sha256", digest(root / "plan.json"))
     print(f"{len(rows)} development cases per prompt · {size} · {spec['turns']} turns")
@@ -98,7 +107,11 @@ def inputs(root, group, names):
     rows = read_json(root / f"{group}.json")
     if not names or len(set(names)) != len(names):
         raise ValueError("Supply distinct development prompt names")
-    if audit.fingerprint(rows) != expected or plan["model"] != MODEL:
+    if (
+        audit.fingerprint(rows) != expected
+        or plan["model"] not in AUDITORS
+        or plan["spec"]["auditor"] != AUDITORS[plan["model"]]
+    ):
         raise ValueError("Changed scenarios or sampler")
     systems = {}
     for name in names:
@@ -150,8 +163,10 @@ def ingest(root, source, name, *, reuse_reviews=False):
     """Import conversations for fresh blind review unless explicitly reusing decisions."""
     if (root / "winner.json").exists():
         raise ValueError("Development is locked")
-    spec, rows = source_data(source)
     plan, expected, _ = inputs(root, "dev", ["baseline"])
+    if plan["model"] == SOL_MODEL:
+        raise ValueError("Sol trials require live visitor sessions. Use run instead of ingest.")
+    spec, rows = source_data(source)
     original = plan["spec"]
     ignore = {"auditor_prompt", "visitor_prompt_sha256"}
     if rows != expected or {k: v for k, v in spec.items() if k not in ignore} != {
@@ -189,6 +204,10 @@ def run(root, group, names):
     plan, rows, systems = inputs(root, group, names)
     if group == "dev" and (root / "winner.json").exists():
         raise ValueError("Development is locked")
+    if plan["model"] == SOL_MODEL:
+        from . import sol_visitor
+
+        return sol_visitor.run(root, group, names)
     for name, prompt in systems.items():
         folder = bind(root, group, name, prompt, plan, rows)
         spec = {**plan["spec"], **audit.visitor_prompt(prompt)}
@@ -359,6 +378,8 @@ def comparison(root, group, rows, results, name):
     held = group == "test"
     folder = root if held else root / group / name
     heading = "Held-out" if held else "Development"
+    model = read_json(root / "plan.json")["model"]
+    visitor = "GPT-6.2 Sol" if model == SOL_MODEL else "Inkling"
     prompt_dir = "." if held else "../.."
     chat_dir = "test" if held else ".."
     pair = {n: results[n] for n in ("baseline", name)}
@@ -368,7 +389,7 @@ def comparison(root, group, rows, results, name):
     stats["passed"] = {n: m["valid"] >= required for n, m in pair.items()}
     audit.freeze(folder / "paired.json", stats)
     lines = [
-        f"# {heading} Inkling visitor comparison",
+        f"# {heading} {visitor} visitor comparison",
         "",
         (
             f"**{name}** gained {stats['gained']} and lost {stats['lost']} valid cases "
@@ -409,6 +430,8 @@ def main(argv=None):
     init = commands.add_parser("prepare")
     init.add_argument("--source", required=True, type=Path)
     init.add_argument("--size", choices=audit.SIZES, default="275m")
+    init.add_argument("--model", choices=AUDITORS, default=MODEL)
+    init.add_argument("--baseline-prompt", type=Path, help="Use this visitor prompt as baseline")
     load = commands.add_parser("ingest")
     load.add_argument("name", type=opt.validate_name)
     load.add_argument("--source", required=True, type=Path)
@@ -424,7 +447,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     root = args.output
     if args.action == "prepare":
-        prepare(root, args.source, args.size)
+        prepare(
+            root, args.source, args.size, model=args.model, baseline_prompt=args.baseline_prompt
+        )
     elif args.action == "ingest":
         ingest(root, args.source, args.name, reuse_reviews=args.reuse_reviews)
     elif args.action == "run":

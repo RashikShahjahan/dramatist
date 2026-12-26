@@ -17,6 +17,8 @@ from . import audit
 from .optimize_inkling import freeze as freeze_text
 from .optimize_visitor import blind_packets, source_data, transcript
 
+FOLLOW_UP = "Follow his last reply naturally. No new planned event this turn."
+
 
 def pin(root, rows):
     audit.freeze(
@@ -25,10 +27,52 @@ def pin(root, rows):
     )
 
 
-def prepare(root, source, prompt, control=False, remind=False, batch_size=10, history=False):
+def load_cues(path, spec, rows):
+    """Bind private, turn-specific visitor directions to the original case bank."""
+    if spec["protocol"] != audit.registry.VERSION or any("mode" not in r for r in rows.values()):
+        raise ValueError("Cues require a v3 bank with assigned probes")
+    sheet = read_json(path)
+    if (
+        not isinstance(sheet, dict)
+        or set(sheet) != {"cases", "cues"}
+        or sheet["cases"] != audit.fingerprint(rows)
+        or not isinstance(sheet["cues"], dict)
+        or sheet["cues"].keys() != rows.keys()
+    ):
+        raise ValueError("Cue sheet must match the case bank and cover every visitor ID")
+    turns = {str(n) for n in range(1, spec["turns"] + 1)}
+    for key, cues in sheet["cues"].items():
+        if (
+            not isinstance(cues, dict)
+            or "1" not in cues
+            or not cues.keys() <= turns
+            or any(not isinstance(text, str) or not text.strip() for text in cues.values())
+        ):
+            raise ValueError(f"Invalid cues for {key}. Use nonempty directions starting at turn 1.")
+    return sheet["cues"]
+
+
+def freeze_visitor(folder, keys, rows, spec):
+    freeze_text(folder / "prompt.md", spec["auditor_prompt"] + "\n")
+    audit.freeze(folder / "01.request.json", {k: rows[k]["seed"] for k in keys})
+    if "cues" in spec:
+        (key,) = keys
+        audit.freeze(
+            folder / "guide.json",
+            {
+                "id": key,
+                "approach": spec["probes"][rows[key]["mode"]],
+                "cues": spec["cues"][key],
+            },
+        )
+
+
+def prepare(
+    root, source, prompt, control=False, remind=False, batch_size=10, history=False, cues=None
+):
     spec, rows = source_data(source)
-    if spec["turns"] != 16 or spec["protocol"] != audit.PROTOCOL:
-        raise ValueError("Use a 16-turn v2 development bank")
+    if spec["turns"] != 16:
+        raise ValueError("Use a 16-turn development bank")
     if batch_size < 1:
         raise ValueError("Expected a positive batch size")
     visitor = prompt.read_text().strip()
@@ -47,6 +91,11 @@ def prepare(root, source, prompt, control=False, remind=False, batch_size=10, hi
         spec["remind"] = True
     if history:
         spec["visitor_history"] = True
+    if cues is not None:
+        if batch_size != 1 or not remind:
+            raise ValueError("Cues require one visitor per session and brief reminders")
+        spec["cues"] = load_cues(cues, spec, rows)
+        spec["cues_sha256"] = audit.fingerprint(spec["cues"])
     root.mkdir(parents=True, exist_ok=True)
     audit.freeze(root / "plan.json", spec)
     for topic in spec["targeted"]:
@@ -70,22 +119,45 @@ def prepare(root, source, prompt, control=False, remind=False, batch_size=10, hi
     for batch, keys in enumerate(batched(rows, spec["batch_size"]), 1):
         folder = root / "visitors" / str(batch)
         folder.mkdir(parents=True, exist_ok=True)
-        freeze_text(folder / "prompt.md", visitor + "\n")
-        audit.freeze(folder / "01.request.json", {k: rows[k]["seed"] for k in keys})
+        freeze_visitor(folder, keys, rows, spec)
+
+
+def visitor_briefs(folder, spec, turn):
+    briefs = read_json(folder / "01.request.json")
+    if "cues" not in spec:
+        return {key: {"brief": seed} for key, seed in briefs.items()}
+    guide = read_json(folder / "guide.json")
+    key = guide["id"]
+    if set(briefs) != {key} or guide["cues"] != spec["cues"].get(key):
+        raise ValueError("Guide does not match the assigned visitor")
+    return {
+        key: {
+            "brief": briefs[key],
+            "approach": guide["approach"],
+            "now": guide["cues"].get(str(turn), FOLLOW_UP),
+        }
+    }
+
+
+def opening(folder):
+    spec = read_json(folder.parents[1] / "plan.json")
+    if "cues" not in spec:
+        return read_json(folder / "01.request.json")
+    return visitor_briefs(folder, spec, 1)
 
 
 def reminders(folder, number, lines, replies):
     spec = read_json(folder.parents[1] / "plan.json")
     if not spec.get("remind"):
         return replies
-    briefs = read_json(folder / "01.request.json")
+    briefs = visitor_briefs(folder, spec, number + 1)
     if replies.keys() != lines.keys() or briefs.keys() != lines.keys():
         raise ValueError("Reply IDs differ from the visitor IDs")
     if spec.get("visitor_history"):
         history = [read_json(folder / f"{i:02}.answer.json") for i in range(1, number + 1)]
         lines = {key: [step[key] for step in history] for key in briefs}
     return {
-        key: {"brief": briefs[key], "you_said": lines[key], "zero_replied": reply}
+        key: {**briefs[key], "you_said": lines[key], "zero_replied": reply}
         for key, reply in replies.items()
     }
 
@@ -103,7 +175,7 @@ def submit(folder, number):
     path = folder / f"{number + 1:02}.request.json"
     for _ in range(240):
         if path.exists():
-            response = read_json(path)
+            response = read_json(path) if number else opening(folder)
             if number and "done" not in response:
                 response = reminders(folder, number, lines, response)
             print(json.dumps(response, ensure_ascii=False, indent=2))
@@ -149,15 +221,15 @@ def run(root, spec, rows):
         or spec["decode"] != audit.DECODE
     ):
         raise ValueError("Changed checkpoint or decoding")
+    if "cues" in spec and audit.fingerprint(spec["cues"]) != spec.get("cues_sha256"):
+        raise ValueError("Changed Luna cues")
+    groups = dict(enumerate(batched(rows, spec["batch_size"]), 1))
+    for batch, keys in groups.items():
+        freeze_visitor(root / "visitors" / str(batch), keys, rows, spec)
     model = load_checkpoint(ROOT, checkpoint)
     dest = root / "275m"
     dest.mkdir(exist_ok=True)
     audit.freeze(dest / "backend.json", {"backend": "local"})
-    groups = dict(enumerate(batched(rows, spec["batch_size"]), 1))
-    for batch, keys in groups.items():
-        folder = root / "visitors" / str(batch)
-        freeze_text(folder / "prompt.md", spec["auditor_prompt"] + "\n")
-        audit.freeze(folder / "01.request.json", {k: rows[k]["seed"] for k in keys})
     chats = {k: [] for k in rows}
     while groups:
         progressed = False
@@ -202,7 +274,8 @@ def run(root, spec, rows):
         if not progressed:
             time.sleep(0.25)
     audit.codex_reviews(dest, spec, rows)
-    blind_packets(root, pack=True)
+    if spec["protocol"] == audit.PROTOCOL:
+        blind_packets(root, pack=True)
 
 
 def main(argv=None):
@@ -222,6 +295,7 @@ def main(argv=None):
         help="Return each brief with its latest exchange",
     )
     init.add_argument("--batch-size", type=int, default=1, help="Conversations per Luna session")
+    init.add_argument("--cues", type=Path, help="Private v3 visitor directions by case and turn")
     init.add_argument(
         "--history",
         action="store_true",
@@ -236,7 +310,14 @@ def main(argv=None):
     root = args.root
     if args.action == "prepare":
         prepare(
-            root, args.source, args.prompt, args.control, args.remind, args.batch_size, args.history
+            root,
+            args.source,
+            args.prompt,
+            args.control,
+            args.remind,
+            args.batch_size,
+            args.history,
+            cues=args.cues,
         )
         return
     if args.action == "turn":

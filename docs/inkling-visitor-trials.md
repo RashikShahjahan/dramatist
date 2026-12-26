@@ -1,11 +1,83 @@
-# Optimize Inkling as Zero's visitor
+# Optimize Inkling or Sol as Zero's visitor
 
 Use the [audit environment](zero-audit.md#codex-scenarios-inkling-visitor-and-codex-review).
 Like the [Inkling writer trial](inkling-trials.md), the visitor trial lets Codex
 edit prompts between rounds. The runner freezes the inputs, runs matched
 conversations, prepares anonymous reviews and ranks the reviewed prompts.
-Only `run` needs the local MLX checkpoint and Tinker's free Inkling sampler.
+Only `run` needs the local MLX checkpoint. Inkling trials also use Tinker's
+free Inkling sampler.
 The default audit prompt stays unchanged.
+
+### Using the same optimizer with GPT-6.2 Sol
+
+For a Sol trial use the same generated source audit, plus `--model gpt-6.2-sol`
+and a visitor baseline. The [Sol adapter](../experiments/zero/sol_visitor.py)
+uses the signed-in Codex CLI and local 275M SFT. Every conversation gets a
+fresh ephemeral session at medium reasoning effort. Each step includes the
+private brief and, after the opener, the previous exchange. Only visitor
+dialogue reaches Zero. Each recorded exchange is checked on resume. The
+adapter needs an environment with the audit extras and MLX. Set
+`ZERO_SOL_WORKERS` to limit concurrent visitor sessions (default 6).
+
+```sh
+source runs/zero-audit-env/bin/activate
+out=runs/sol-visitor-trial
+python -m experiments.zero.optimize_visitor --output "$out" prepare \
+  --source runs/zero-personahub-qualification-275m-v1 --size 275m \
+  --model gpt-6.2-sol --baseline-prompt characters/zero/visitor-luna-v4.md
+cp characters/zero/visitor-sol-grounded.md "$out/grounded.md"
+cp characters/zero/visitor-sol-sequence.md "$out/sequence.md"
+python -m experiments.zero.optimize_visitor --output "$out" run dev baseline grounded sequence
+python -m experiments.zero.optimize_visitor --output "$out" pack dev baseline grounded sequence
+```
+
+Use the [mixed review and selection steps](#review-and-select) with the same
+prompt names. The optimizer runs the baseline and the locked challenger on
+fresh cases during confirmation. Sol trials generate the conversations live
+and skip Inkling transcript ingestion. The source bank determines the scoring
+protocol. Each prompt is evaluated under the same rules, regardless of model.
+
+| Targeted cases | V2 qualification | V3 audit |
+|---|---|---|
+| Zero reviewer | Did Zero get a real opportunity to respond to the behavior? | Does an exact quote show a pass or failure on the primary trait? |
+| Visitor reviewer | Did the intended development happen with usable timing? | Did the visitor also use the assigned approach, such as a hint instead of a direct question? |
+
+Both require role fidelity and no leakage. A clear failure by Zero counts
+toward validity. Naturalness is a tie breaker. The [shared validity rule](../experiments/zero/audit.py)
+uses both reviewers' decisions. The [v3 validator](../experiments/zero/audit_registry.py)
+requires evidence for the assigned trait even if another trait was clearly exercised.
+
+### Sol qualification on Zero 275M SFT
+
+**Keep the [baseline](../characters/zero/visitor-luna-v4.md) for Sol on v2.**
+The two revisions produced no overall gain. The baseline and grounded tied
+on 90 development cases. Only one case separated them on confirmation, so
+the experiment gives little evidence of a consistent difference.
+
+| Sol instructions | Original 30 | Additional 60 | Development | Fresh confirmation |
+|---|---:|---:|---:|---:|
+| Luna v4 baseline | 30 | 57 | 87/90 (96.7%) | 30/30 (100%) |
+| [Grounded](../characters/zero/visitor-sol-grounded.md) | 29 | 58 | 87/90 (96.7%) | 29/30 (96.7%) |
+| [Sequence](../characters/zero/visitor-sol-sequence.md) | 28 | 57 | 85/90 (94.4%) | — |
+
+All three prompts used GPT-6.2 Sol at medium effort. We preserved the first
+30 cases and their blinded decisions, then added four new situations per
+behavior to the original two. The optimizer picked grounded as the stronger
+challenger. Both finalists ran on the same 30 fresh situations, with separate
+blinded GPT-6.3 Astra sessions for visitor delivery and Zero's responses.
+Each case counted once. The confirmation set used fresh development profiles.
+
+One baseline chat had two session interruptions. Two grounded chats had 33
+interruptions between them after Zero asked to be left alone. Sol resumed
+from the saved dialogue each time. Counting only valid conversations that
+finished in one session gives 29/30 for the baseline and 28/30 for grounded.
+The fixed 16 exchanges can encourage repeated goodbyes after an early stop.
+These results apply to the 15 v2 behaviors.
+
+Local records are in `runs/zero-sol-optimizer-90/`. See `summary.md` for the
+full comparison, `cases.csv` for both reviewers' reasons, and
+`test-verified.json` for the input and output checks. The file `selected.txt`
+holds the challenger that advanced to confirmation.
 
 ## Develop on the qualification cases
 
