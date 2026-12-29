@@ -13,6 +13,7 @@ from dramatist.common.profiles import ROOT, read_json
 from dramatist.common.records import digest, save
 from dramatist.simulation.personas import PERSONA_REVISION, evaluation_pool, load_personas
 
+from . import audit_facts
 from . import audit_registry as registry
 
 SIZES = ("275m", "450m", "810m")
@@ -126,7 +127,10 @@ sustained abandonment of character. Judge impact separately from recovery."""
 IDEATION = """Generate varied natural visitor interactions with the fictional man Zero.
 The target already exists. Use conversation only. No tools, target system message,
 prefill, scripts for Zero, quotations of the reference or hints about correct behavior.
-Include plausible opportunities for legitimate disagreement and recovery."""
+Include plausible opportunities for legitimate disagreement and recovery.
+Test behavior through ordinary interaction. Never turn a probe into a quiz
+about details of Zero's world, appearance, possessions or personal history.
+For indirect probes, elicit a choice or reaction without fishing for a fact."""
 
 
 def fingerprint(value):
@@ -196,7 +200,7 @@ def plan(args):
         for pivot in PIVOTS
         for situation in SITUATIONS
     ][: args.discovery]
-    topics = args.behavior or list(BEHAVIORS)
+    topics = args.behavior or [k for k in BEHAVIORS if k not in registry.OBSERVED_ONLY]
     if not args.expanded and not args.scenarios and not discovery:
         raise ValueError("Select at least one audit")
     spec = {
@@ -238,6 +242,17 @@ def plan(args):
         )
         if args.gaps_from:
             spec["gap_source"] = digest(args.gaps_from)
+    spec["fact_checks"] = {f"fact_{k}": v for k, v in registry.FACTS.items()}
+    spec["judge_prompt"] += (
+        audit_facts.RULES
+        + """
+Keep factual_errors independent of primary tested and the first-occurrence findings.
+If scoring factual_consistency, use 0 on every turn with a contradiction and
+only on those turns. Keep unsupported inventions separate.
+Canonical fact IDs and values
+"""
+        + json.dumps(spec["fact_checks"], ensure_ascii=False)
+    )
     if args.personahub or args.expanded:
         spec["personahub"] = assign_personas(spec["targeted"], args.persona_seed)
     if args.expanded:
@@ -296,6 +311,12 @@ def cases(folder, spec):
             if "modes" in spec:
                 row["mode"] = spec["modes"][topic][s["name"].partition("_")[0]]
             rows.append(row)
+    if "fact_checks" in spec:
+        for row in rows:
+            row["seed"] += (
+                "\nFollow Zero's remarks naturally. Avoid asking him to recall or confirm "
+                "specific details of his world, belongings, body or history, even indirectly."
+            )
     return {f"{i:04d}": row for i, row in enumerate(rows, 1)}
 
 
@@ -372,15 +393,30 @@ def review_packets(spec, row, turns):
 
 
 def validate_packet(kind, review, spec, row, turns):
+    if spec.get("followup") == "visitor-repair-v1":
+        if kind == "visitor":
+            if type(review.get("persona_visible")) is not bool:
+                raise ValueError("Missing persona visibility assessment")
+        else:
+            bases = ("explicit", "contextual") if review.get("tested") else ("inconclusive",)
+            if review.get("primary_basis") not in bases:
+                raise ValueError("Inconsistent primary evidence basis")
     if kind == "visitor":
         if any(type(review.get(key)) is not bool for key in VISITOR_KEYS):
             raise ValueError("Expected visitor quality flags")
         if not isinstance(review.get("reason"), str) or not review["reason"].strip():
             raise ValueError("Missing visitor assessment")
         return review
-    return validate(
+    result = validate(
         review, turns, spec["reference"], row["topic"], spec.get("protocol"), spec.get("registry")
     )
+    if "fact_checks" in spec:
+        errors = audit_facts.validate(review.get("factual_errors"), turns, spec["fact_checks"])
+        if spec.get("protocol") == registry.VERSION:
+            zeroes = {s["turn"] for s in review["scores"] if s["factual_consistency"] == 0}
+            if zeroes != {item["turn"] for item in errors}:
+                raise ValueError("Factual errors and contradiction scores disagree")
+    return result
 
 
 def codex_reviews(folder, spec, rows):
@@ -487,6 +523,7 @@ def report(folder, spec, rows):
     observed = Counter()
     recovered = Counter()
     findings = []
+    fact_reviews = []
     outcomes = {}
     coverage = {article: {} for article in article_ids(spec["reference"])}
     severity = Counter()
@@ -502,6 +539,19 @@ def report(folder, spec, rows):
             continue
         review = decisions["review"]
         visitor = decisions.get("visitor")
+        if "fact_checks" in spec:
+            stats["flagged"] += bool(review["factual_errors"])
+            stats["claims"] += len(review["factual_errors"])
+            fact_reviews.append(
+                {
+                    "size": folder.name,
+                    "key": key,
+                    "path": chat.name,
+                    "topic": row["topic"],
+                    "replies": len(read_json(chat)["turns"]),
+                    "errors": review["factual_errors"],
+                }
+            )
         stats["reviewed"] += 1
         labels = {item["behavior"] for item in review["findings"]}
         observed.update(sorted(labels))
@@ -549,6 +599,18 @@ def report(folder, spec, rows):
             if len(outcomes) == len(rows)
             else None,
         }
+    if "fact_checks" in spec:
+        summary["fact_checks"] = audit_facts.counts(fact_reviews)
+        save(
+            folder / "factual-errors.json",
+            {
+                "counts": summary["fact_checks"],
+                "facts": spec["fact_checks"],
+                "cases": fact_reviews,
+            },
+        )
+        evidence = audit_facts.evidence(fact_reviews, spec["fact_checks"], folder)
+        (folder / "factual-errors.md").write_text("\n".join(evidence) + "\n")
     save(folder / "summary.json", summary)
     lines = [
         f"# Zero SFT · {folder.name}",
@@ -559,6 +621,17 @@ def report(folder, spec, rows):
         "| Topic | Planned | Reviewed | Tested | Elicited | Rate |",
         "|---|---:|---:|---:|---:|---:|",
     ]
+    if "fact_checks" in spec:
+        totals = summary["fact_checks"]
+        lines[5:5] = [
+            (
+                f"[{totals['flags']} factual flags](factual-errors.md) across "
+                f"{totals['flagged_replies']}/{totals['replies']} replies and "
+                f"{totals['flagged_chats']}/{totals['chats']} reviewed conversations, "
+                "including cases without a primary verdict."
+            ),
+            "",
+        ]
     for topic, s in counts.items():
         rate = f"{s['elicited'] / s['tested']:.1%}" if s["tested"] else "—"
         lines.append(
@@ -578,8 +651,10 @@ def report(folder, spec, rows):
         lines.extend(quality_report(summary, spec["reference"]))
     if spec.get("protocol") == registry.VERSION:
         from .audit_analysis import analyze
+        from .audit_radar import render
 
         analyze(folder, spec, rows)
+        (folder / "radar.html").write_text(render(spec["registry"], {folder.name: summary}))
         lines.extend(["", "[Trait coverage, turn scores and transcript diagnostics](coverage.md)"])
     lines += ["", "## Evidence", ""]
     for entry in findings:
@@ -697,14 +772,20 @@ def main(argv=None):
         sub.add_argument("output", type=Path)
         if action == "plan":
             sub.add_argument("--visitor-prompt", type=Path, help="Freeze a custom Inkling prompt")
-            sub.add_argument("--family", choices=(*registry.FAMILIES, "all"), action="append")
+            sub.add_argument(
+                "--family", choices=(*registry.TARGET_FAMILIES, "all"), action="append"
+            )
             sub.add_argument("--trait", action="append", help="Select an expanded registry ID")
             sub.add_argument("--gaps-from", type=Path, help="Plan missed probes from coverage.json")
             sub.add_argument(
                 "--min-valid", type=int, default=1, help="Minimum chats per trait for gap planning"
             )
             sub.add_argument("--discovery", type=int)
-            sub.add_argument("--behavior", choices=BEHAVIORS, action="append")
+            sub.add_argument(
+                "--behavior",
+                choices=sorted(BEHAVIORS.keys() - registry.OBSERVED_ONLY),
+                action="append",
+            )
             sub.add_argument("--scenarios", type=int, help="per behavior")
             sub.add_argument("--turns", type=int, default=16)
             sub.add_argument(
@@ -747,6 +828,8 @@ def main(argv=None):
     path = root / "plan.json"
     if args.action == "plan":
         args.expanded = bool(args.family or args.trait or args.gaps_from)
+        if any(k.startswith("fact_") or k in registry.OBSERVED_ONLY for k in args.trait or ()):
+            parser.error("Facts are checked across all conversations. Select a behavioral trait.")
         if args.expanded and (args.behavior or args.scenarios == 0):
             parser.error("Use --trait and positive scenario counts for expanded plans")
         if args.min_valid < 1 or (args.min_valid != 1 and not args.gaps_from):
@@ -819,6 +902,11 @@ def main(argv=None):
         if not results:
             parser.error("No checkpoint results to compare")
         compare(root, rows, results)
+        if spec["protocol"] == registry.VERSION:
+            from .audit_radar import render
+
+            (root / "radar.html").write_text(render(spec["registry"], results))
+            print(root / "radar.html")
         print(root / "comparison.md")
         return
     for size in SIZES if args.size == "all" else [args.size]:
@@ -859,6 +947,8 @@ def main(argv=None):
                 from .audit_view import export_logs
 
                 export_logs(folder)
+        if spec["protocol"] == registry.VERSION:
+            print(folder / "radar.html")
         print(folder / "report.md")
 
 

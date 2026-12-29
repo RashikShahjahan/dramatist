@@ -1,4 +1,4 @@
-"""Anonymous, resumable Codex review for 275M GPT-6.2 Sol audits.
+"""Anonymous, resumable Codex review for Zero GPT-6.2 Sol audits.
 
 Run with the project's audit Python. "watch" seals batches as transcripts arrive,
 reviews them, and imports all answers after a full preflight. "pack" and "review"
@@ -201,9 +201,11 @@ def review_job(kind, batch, ids, packets, spec):
 class Queue:
     def __init__(self, root, *, create):
         self.root = root
-        self.source = root / "275m"
         self.state = root / "blind-state"
         self.spec = spec = load(root / "plan.json")
+        size = spec.get("review_size", "275m")
+        require(size in audit.SIZES and size in spec["targets"], "Unknown review checkpoint")
+        self.source = root / size
         require(
             spec["protocol"] == audit.registry.VERSION
             and spec["turns"] == 16
@@ -220,7 +222,7 @@ class Queue:
             self.state / "settings.json",
             {
                 "inputs": inputs,
-                "checkpoint": "275m",
+                "checkpoint": size,
                 "model": MODEL,
                 "effort": "medium",
                 "capacity": CAP,

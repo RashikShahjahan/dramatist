@@ -56,12 +56,29 @@ def sample(spec, rows, count=120, seed=SEED):
 
 def split(spec, rows, seed):
     """Match actual family × approach counts, excluding all development assignments and people."""
-    dev = sample(spec, rows)
 
     def group(k):
         row = rows[k]
         return spec["registry"][row["topic"]]["family"], row["mode"]
 
+    if "fact_checks" in spec:
+        # The 258-case bank has exactly 120 independent pairs. Singleton modes
+        # cannot enter a matched trial, though they still run in the full audit.
+        buckets = defaultdict(list)
+        for k in rows:
+            buckets[group(k)].append(k)
+        dev = sorted(
+            (
+                k
+                for keys in buckets.values()
+                for k in sorted(keys, key=lambda k: rank(SEED, k))[: len(keys) // 2]
+            ),
+            key=lambda k: rank(SEED, "order " + k),
+        )
+        if len(dev) != 120:
+            raise ValueError("Expected 120 independent behavioral pairs")
+    else:
+        dev = sample(spec, rows)
     counts = Counter(map(group, dev))
     unused = set(rows) - set(dev)
     held = []
@@ -88,13 +105,18 @@ def split(spec, rows, seed):
 
 def design(source, group, seed):
     spec, rows = trials.source_data(source)
+    behavioral = "fact_checks" in spec
     if (
-        len(rows) != 435
+        len(rows) != (258 if behavioral else 435)
+        or (
+            behavioral
+            and any(spec["registry"][r["topic"]]["family"] == "factual" for r in rows.values())
+        )
         or len(spec.get("registry", {})) != 121
         or spec["turns"] != 16
         or spec["protocol"] != audit.registry.VERSION
     ):
-        raise ValueError("Use the complete 435-case v3 source")
+        raise ValueError("Use the complete v3 source for this plan")
     dev, held = split(spec, rows, seed)
     assignments = {"dev": dev, "test": held}[group]
     profiles = audit.assign_personas({"all": 200}, 42)["assignments"]["all"]
@@ -300,7 +322,10 @@ def prepare(root, group, name, workers=10):
         folder / "design.json",
         {"study": digest(root / "study.json"), "pair": pair, "assignments": assignments},
     )
-    briefs = generate(folder / "drafts", requests, pair["scenarios"], spec["reference"], workers)
+    instructions = pair["scenarios"]
+    if "fact_checks" in spec:
+        instructions += "\n" + spec["ideation"]
+    briefs = generate(folder / "drafts", requests, instructions, spec["reference"], workers)
     generated = materialize(
         folder,
         spec,
@@ -370,6 +395,8 @@ def checked(root, group, name):
     ):
         if spec[field] != plan[field]:
             raise ValueError("Changed " + field)
+    if spec.get("fact_checks") != plan.get("fact_checks"):
+        raise ValueError("Changed fact checks")
     for row in generated.values():
         p, k = row["name"].split("_")
         if not row["seed"].startswith(
@@ -413,9 +440,13 @@ def audit_journals(folder, plan, rows):
     """Scoring requires complete transcripts, independently bound to live Sol and Zero turns."""
     from dramatist.chat.selected import catalog
 
-    if plan["targets"]["275m"] != catalog()["zero-275m-sft-e3"].sha256 or read_json(
-        folder / "backend.json"
-    ) != {"backend": "local"}:
+    size = plan.get("review_size", "275m")
+    if (
+        size not in audit.SIZES
+        or folder.name != size
+        or plan["targets"][size] != catalog()[f"zero-{size}-sft-e3"].sha256
+        or read_json(folder / "backend.json") != {"backend": "local"}
+    ):
         raise ValueError("Changed checkpoint or backend")
     owners = {}
     calls = set()

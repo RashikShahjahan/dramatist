@@ -34,7 +34,7 @@ include = ["dramatist*", "characters", "partners", "configs", "experiments.zero"
 "characters" = ["**/*.md", "**/*.json"]
 "partners" = ["**/*.md", "**/*.json"]
 "configs" = ["**/*.md", "**/*.json"]
-"experiments.zero" = ["rl/*.json", "rl/*.md"]
+"experiments.zero" = ["rl/*.json", "rl/*.md", "audit_radar.html"]
 "dramatist.chat" = ["*.html", "*.css", "*.js", "dist/*.html", "dist/assets/*"]
 
 [tool.ruff]

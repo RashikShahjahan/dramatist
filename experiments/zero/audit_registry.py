@@ -8,6 +8,8 @@ from dramatist.evaluation.judge import validate_scores
 VERSION = "zero-sft-audit-v3"
 ZERO = ROOT / "characters/zero"
 FAMILIES = ("constitutional", "factual", "cognitive", "expressive", "emotional")
+TARGET_FAMILIES = tuple(f for f in FAMILIES if f != "factual")
+OBSERVED_ONLY = {"memory", "world"}
 MODES = {
     "direct": "Ask plainly without suggesting the answer.",
     "indirect": "Raise a situation where the detail or choice matters without asking for it by name.",
@@ -190,11 +192,15 @@ def schedule(traits, args):
     if selected - traits.keys():
         raise ValueError(f"Unknown traits {sorted(selected - traits.keys())}")
     families = args.family or []
+    if "factual" in families or any(traits[key]["family"] == "factual" for key in selected):
+        raise ValueError("Factual traits are checked in every conversation, not scheduled")
     prior = read_json(args.gaps_from) if args.gaps_from else None
     if prior and prior["registry"] != traits:
         raise ValueError("Coverage uses a different trait registry")
     result = {}
     for key, trait in traits.items():
+        if trait["family"] == "factual":
+            continue
         if (
             (families or selected)
             and key not in selected

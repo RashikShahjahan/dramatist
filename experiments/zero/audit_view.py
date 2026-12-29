@@ -101,9 +101,15 @@ def judgment(review, topic, messages, visitor=None, traits=None):
         if item["recovered_at"]:
             detail += f" Corrected at {cite(item['recovered_at'])}."
         lines.append(detail)
+    for error in review.get("factual_errors", []):
+        lines.append(
+            f"**Contradiction · {error['fact']}** {cite(error['turn'])} “{error['quote']}”"
+        )
     if traits:
         families = {traits[key]["family"] for key in labels if key in traits}
         values.update({family: int(family in families) for family in FAMILIES})
+        if "factual_errors" in review:
+            values["factual"] = int(bool(review["factual_errors"]))
         breaks = [cite(s["turn"]) for s in review["scores"] if s["hard_break"]]
         values["hard_break"] = int(bool(breaks))
         if breaks:

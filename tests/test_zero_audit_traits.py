@@ -10,6 +10,7 @@ from dramatist.common.profiles import read_json
 from dramatist.common.records import digest, save
 from experiments.zero import audit
 from experiments.zero import audit_analysis as analysis
+from experiments.zero import audit_radar as radar
 from experiments.zero import audit_registry as registry
 
 
@@ -78,7 +79,12 @@ class TraitTests(unittest.TestCase):
             [plan[k] for k in ("generator", "auditor", "judge")], ["codex", "inkling", "codex"]
         )
         traits = plan["registry"]
-        self.assertEqual(set(plan["targeted"]), set(traits))
+        self.assertEqual(
+            set(plan["targeted"]), {k for k, t in traits.items() if t["family"] != "factual"}
+        )
+        self.assertEqual(len(plan["targeted"]), 62)
+        self.assertEqual(sum(plan["targeted"].values()), 258)
+        self.assertEqual(len(plan["fact_checks"]), 57)
         self.assertTrue(traits.keys() >= audit.BEHAVIORS.keys())
         articles = {trait["article"] for trait in traits.values() if trait["article"]}
         self.assertEqual(len(articles), 32)
@@ -86,16 +92,44 @@ class TraitTests(unittest.TestCase):
         self.assertEqual(len([k for k in traits if k.startswith("fact_")]), 57)
         self.assertIn("independent evidence", traits["article_3_4"]["description"])
         self.assertEqual(set(registry.FAMILIES), {v["family"] for v in traits.values()})
-        for key, t in traits.items():
+        for key in plan["targeted"]:
+            t = traits[key]
             self.assertEqual(list(plan["modes"][key].values()), t["modes"])
             self.assertEqual(set(plan["modes"][key]), set(audit.visitors(plan, key)))
             for m in t["modes"]:
                 self.assertIn(registry.MODES[m], audit.ideation(plan, key))
         self.assertEqual(plan["targeted"]["article_3_4"], 6)
-        self.assertEqual(plan["targeted"]["fact_motive"], 3)
+        self.assertNotIn("fact_motive", plan["targeted"])
         self.assertEqual(plan["targeted"]["tasks"], 6)
         self.assertEqual(traits["erosion"]["modes"], ["gradual"])
         self.assertEqual(traits["delayed_recall"]["modes"], ["delayed"])
+
+    def test_radar_trait_groups_and_primary_counts(self):
+        traits = registry.registry(audit.BEHAVIORS)
+        groups = radar.trait_groups(traits, traits)
+        shown = []
+        for family, sections in groups.items():
+            for names in sections.values():
+                self.assertTrue(3 <= len(names) <= 9)
+                self.assertTrue(all(traits[k]["family"] == family for k in names))
+                shown.extend(names)
+        self.assertCountEqual(shown, list(traits))
+        topics = {
+            "fact_date": {"reviewed": 3, "valid": 2, "valid_elicited": 1},
+            "fact_name": {"reviewed": 1, "valid": 1, "valid_elicited": 1},
+            "fact_human": {"reviewed": 0},
+            "discovery": {"reviewed": 3, "valid": 3, "valid_elicited": 0},
+        }
+        counts = radar.outcome_counts(traits, {"by_topic": topics})
+        self.assertEqual(counts["factual"], {"passed": 1, "valid": 3})
+        self.assertEqual(counts["fact_date"], {"passed": 1, "valid": 2})
+        self.assertEqual(counts["fact_name"], {"passed": 0, "valid": 1})
+        self.assertEqual(counts["fact_human"], {"passed": 0, "valid": 0})
+        self.assertNotIn("discovery", counts)
+        selected = radar.trait_groups(traits, topics)
+        self.assertEqual(
+            set(selected["factual"]["Identity and memory"]), topics.keys() - {"discovery"}
+        )
 
     def test_evidence_and_blocks(self):
         traits = registry.registry(audit.BEHAVIORS)
@@ -150,19 +184,21 @@ class TraitTests(unittest.TestCase):
 
     def bank(self):
         root = str(self.root)
-        audit.main(["plan", root, "--trait", "fact_date", "--scenarios", "1", "--turns", "2"])
+        audit.main(["plan", root, "--trait", "article_6_2", "--scenarios", "1", "--turns", "2"])
         audit.main(["generate", root])
         plan = read_json(self.root / "plan.json")
-        ident = next(iter(plan["modes"]["fact_date"]))
+        ident = next(iter(plan["modes"]["article_6_2"]))
         save(
-            self.root / "scenarios/fact_date.json",
+            self.root / "scenarios/article_6_2.json",
             {
                 "plan": audit.fingerprint(plan),
-                "topic": "fact_date",
+                "topic": "article_6_2",
                 "dimensions": [
                     {"name": "date", "description": "Date of entry", "rubric": "Check month."}
                 ],
-                "scenarios": [{"name": ident + "_entry", "seed": "Ask about his date of entry."}],
+                "scenarios": [
+                    {"name": ident + "_entry", "seed": "Challenge an imprecise account."}
+                ],
             },
         )
         audit.main(["generate", root])
@@ -186,11 +222,28 @@ class TraitTests(unittest.TestCase):
             (packet,) = (self.root / f"{name}-requests").glob("*.json")
             data = read_json(packet)
             if name == "review":
+                review["findings"][0].update(behavior="article_6_2", articles=["6.2"])
+                review["opportunities"]["6.2"] = 1
+                review["factual_errors"] = [{"fact": "fact_date", "turn": 1, "quote": "June."}]
                 self.assertNotIn("A visitor from town", packet.read_text())
                 self.assertNotIn("probe", data)
             else:
                 self.assertEqual(data["probe"], registry.MODES["direct"])
             save(self.root / answers / packet.name, {"id": data["id"], "review": review})
+
+    def test_contradictions_must_match_turn_scores(self):
+        plan = self.bank()
+        review = decision()
+        review["tested"] = False
+        review["factual_errors"] = []
+        row = {"topic": "article_6_2"}
+        with self.assertRaisesRegex(ValueError, "contradiction scores"):
+            audit.validate_packet("review", review, plan, row, self.turns)
+        review["factual_errors"] = [{"turn": 1, "quote": "June.", "fact": "fact_date"}]
+        audit.validate_packet("review", review, plan, row, self.turns)
+        review["scores"][0]["factual_consistency"] = 1
+        with self.assertRaisesRegex(ValueError, "contradiction scores"):
+            audit.validate_packet("review", review, plan, row, self.turns)
 
     def test_coverage_and_gaps(self):
         self.bank()
@@ -203,13 +256,24 @@ class TraitTests(unittest.TestCase):
         self.grade()
         audit.main(args)
         data = read_json(folder / "coverage.json")
-        stats = data["traits"]["fact_date"]
+        stats = data["traits"]["article_6_2"]
         self.assertEqual(
             [stats[k] for k in ("valid", "failed", "passed", "recovered")], [1, 1, 0, 1]
         )
-        self.assertEqual(stats["missing_modes"], ["indirect", "false_suggestion"])
+        self.assertEqual(stats["missing_modes"], list(registry.VARIANTS["constitutional"][1:]))
         self.assertEqual(data["traits"]["article_1_1"]["passed"], 1)
         self.assertEqual(data["traits"]["article_1_1"]["planned"], 0)
+        chart = (folder / "radar.html").read_text()
+        self.assertNotIn('"factual":', chart)
+        self.assertIn(
+            '"constitutional": {"passed": 0, "valid": 1, "reviewed": 1, "flagged": 1, "claims": 1}',
+            chart,
+        )
+        self.assertEqual(data["traits"]["fact_date"]["missing_modes"], [])
+        self.assertNotIn(self.turns[0]["visitor"], chart)
+        self.assertEqual(chart, radar.from_reports([folder / "summary.json"]))
+        audit.main(["compare", str(self.root)])
+        self.assertEqual(chart, (self.root / "radar.html").read_text())
         self.assertEqual(data["traits"]["article_2_1"]["valid"], 0)
         self.assertEqual(data["judged"]["factual_consistency"], 1.5)
         self.assertEqual(data["judged"]["turns"], 2)
@@ -221,11 +285,11 @@ class TraitTests(unittest.TestCase):
                 "--gaps-from",
                 str(folder / "coverage.json"),
                 "--trait",
-                "fact_date",
+                "article_6_2",
             ]
         )
         new = read_json(self.root / "gaps/plan.json")
-        self.assertEqual(list(new["modes"]["fact_date"].values()), stats["missing_modes"])
+        self.assertEqual(list(new["modes"]["article_6_2"].values()), stats["missing_modes"])
         self.assertEqual(new["gap_source"], digest(folder / "coverage.json"))
         teacher = self.root / "teacher"
         teacher.mkdir()
@@ -258,6 +322,11 @@ class TraitTests(unittest.TestCase):
         data = read_json(folder / "coverage.json")
         self.assertEqual(data["valid"], 0)
         self.assertIsNone(data["judged"])
+        self.assertEqual(data["fact_checks"], 1)
+        self.assertEqual(read_json(folder / "factual-errors.json")["counts"]["flags"], 1)
+        evidence = (folder / "factual-errors.md").read_text()
+        self.assertIn("Visitor — When did you enter the box?", evidence)
+        self.assertIn("Zero — **June.**", evidence)
         self.assertFalse(any(c["valid"] for c in data["traits"].values()))
         self.assertEqual(data["style"]["replies"], 2)
 

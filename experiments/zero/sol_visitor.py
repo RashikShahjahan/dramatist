@@ -162,7 +162,7 @@ def usable(text):
     )
 
 
-def conversation(folder, key, row, prompt, limit, respond):
+def conversation(folder, key, row, prompt, limit, respond, *, target_name=TARGET):
     journal = folder / "sessions" / key
     journal.mkdir(parents=True, exist_ok=True)
     turns = []
@@ -177,7 +177,7 @@ def conversation(folder, key, row, prompt, limit, respond):
             or message["text_sha256"] != audit.fingerprint(line)
         ):
             raise ValueError("Invalid visitor journal")
-        request = target_request(TARGET, turns, line)
+        request = target_request(target_name, turns, line)
         saved = journal / f"{n:02}.reply.json"
         turn = read_json(saved) if saved.exists() else respond(request)
         if (
@@ -273,6 +273,9 @@ def run(root, group, names):
 
 def run_jobs(jobs, turns, checkpoint):
     """Execute a frozen set of live cases with a single local Zero sampler."""
+    name = f"zero-{checkpoint.size}-sft-e3"
+    if catalog().get(name) != checkpoint:
+        raise ValueError("Expected a pinned epoch-three Zero checkpoint")
     workers = int(os.environ.get("ZERO_SOL_WORKERS", "6"))
     # All MLX operations are serialized on one thread, even with parallel visitors.
     with (
@@ -285,7 +288,7 @@ def run_jobs(jobs, turns, checkpoint):
             nonlocal model
             if model is None:
                 model = load_checkpoint(ROOT, checkpoint)
-            return reply(model, TARGET, request)
+            return reply(model, name, request)
 
         def respond(request):
             return target.submit(generate, request).result()
@@ -296,7 +299,7 @@ def run_jobs(jobs, turns, checkpoint):
             previous = -1
             while True:
                 try:
-                    conversation(folder, key, row, prompt, turns, respond)
+                    conversation(folder, key, row, prompt, turns, respond, target_name=name)
                     return folder.name, key
                 except (ConnectionError, queue.Empty, BrokenPipeError) as exc:
                     saved = len(list((folder / "sessions" / key).glob("*.visitor.json")))

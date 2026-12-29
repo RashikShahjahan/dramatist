@@ -49,9 +49,10 @@ requires evidence for the assigned trait even if another trait was clearly exerc
 
 ### Joint v3 scenario and Sol trials
 
-Use `v3` for the stratified 275M SFT trial. It samples the 435-case development
-bank before writing situations. The development split repeats the 120 assignments
-in the pre-audit pilot. Confirmation matches its counts by trait family and
+Use `v3` for the stratified 275M SFT trial. The new 258-case bank
+has 120 disjoint pairs within family and approach. Each pair contributes one
+case to development and one to confirmation. Frozen 435-case sources retain
+the 120 development assignments in the pre-audit pilot. Confirmation matches its counts by trait family and
 approach, with disjoint source assignments and visitor profiles. Trait names
 can recur across approaches. The rare single-case task modes have no matched
 pair in this pilot. Keep the reserved evaluation pool for separate evaluation.

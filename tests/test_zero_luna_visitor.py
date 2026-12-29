@@ -113,16 +113,16 @@ class LunaVisitorTests(unittest.TestCase):
     def trait_bank(self, count=1):
         bank = self.root.parent / "traits"
         with patch.object(audit, "load_personas", return_value=[f"Person {n}" for n in range(600)]):
-            audit.main(["plan", str(bank), "--trait", "fact_date", "--scenarios", str(count)])
+            audit.main(["plan", str(bank), "--trait", "curiosity", "--scenarios", str(count)])
         plan = read_json(bank / "plan.json")
         save(
-            bank / "fact_date.json",
+            bank / "curiosity.json",
             {
                 "plan": audit.fingerprint(plan),
-                "dimensions": ["Check the date."],
+                "dimensions": ["Does he show curiosity?"],
                 "scenarios": [
-                    {"name": person + "_date", "seed": f"Discuss when he entered ({mode})."}
-                    for person, mode in plan["modes"]["fact_date"].items()
+                    {"name": person + "_trip", "seed": f"Discuss your trip ({mode})."}
+                    for person, mode in plan["modes"]["curiosity"].items()
                 ],
             },
         )

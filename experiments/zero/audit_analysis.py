@@ -181,6 +181,8 @@ def analyze(folder, spec, rows, teacher=None):
         if not result or "visitor" not in result:
             continue
         review, visitor = result["review"], result["visitor"]
+        if "fact_checks" in spec:
+            detail["factual_errors"] = review["factual_errors"]
         detail["valid"] = valid_opportunity(review, visitor)
         if not detail["valid"]:
             continue
@@ -211,7 +213,10 @@ def analyze(folder, spec, rows, teacher=None):
             turn = min(f["turn"] for f in items) if items else review["passes"][trait]["turn"]
             stats["evidence"][key] = {"turn": turn, "outcome": outcome, "recovered": corrected}
     for key, stats in counts.items():
-        stats["missing_modes"] = [m for m in traits[key]["modes"] if not stats["modes"][m]]
+        observed_only = "fact_checks" in spec and traits[key]["family"] == "factual"
+        stats["missing_modes"] = (
+            [] if observed_only else [m for m in traits[key]["modes"] if not stats["modes"][m]]
+        )
     distance = distances(graph)
     signals = graph_stats(chats, distance, len(labels))
     report = {
@@ -229,6 +234,8 @@ def analyze(folder, spec, rows, teacher=None):
         "affect_transitions": changes,
     }
     baseline_path = folder / "teacher-graph.json"
+    if "fact_checks" in spec:
+        report["fact_checks"] = sum(len(d.get("factual_errors", [])) for d in details.values())
     if teacher is not None:
         baseline = graph_stats(teacher_chats(teacher, locate), distance, len(labels))
         save(baseline_path, {"graph_sha256": report["graph_sha256"], "graph": baseline})
@@ -302,6 +309,19 @@ def markdown(report):
             f"Teacher distribution overlap ({report['teacher']['graph']['conversations']} chats) · {listing(report['teacher']['overlap'])}"
         )
     for family in FAMILIES:
+        if family == "factual" and "fact_checks" in report:
+            lines.extend(
+                [
+                    "",
+                    "## Factual consistency",
+                    "",
+                    (
+                        f"[{report['fact_checks']} flags across all reviewed chats](factual-errors.md), "
+                        "independent of the primary verdict. No dedicated fact probes."
+                    ),
+                ]
+            )
+            continue
         keys = [k for k, t in report["registry"].items() if t["family"] == family]
         n = sum(bool(report["traits"][k]["valid"]) for k in keys)
         lines += [

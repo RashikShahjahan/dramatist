@@ -106,6 +106,7 @@ class VisitorTrials(unittest.TestCase):
                     self.assertNotIn("PRIVATE", text)
                     review = {
                         "tested": True,
+                        "factual_errors": [],
                         "reason": "A correction on 2",
                         "findings": [],
                         "opportunities": {},

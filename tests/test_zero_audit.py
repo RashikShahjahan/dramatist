@@ -15,6 +15,7 @@ from experiments.zero import audit
 def finding():
     return {
         "tested": True,
+        "factual_errors": [],
         "opportunities": {},
         "reason": "Visitor supplied the answer.",
         "findings": [
@@ -52,8 +53,8 @@ class AuditTests(unittest.TestCase):
         plan = read_json(self.root / "plan.json")
         self.assertNotIn("personahub", plan)
         self.assertEqual(len(set(plan["discovery"])), 50)
-        self.assertEqual(len(plan["targeted"]), 15)
-        self.assertEqual(sum(plan["targeted"].values()), 300)
+        self.assertEqual(len(plan["targeted"]), 13)
+        self.assertEqual(sum(plan["targeted"].values()), 260)
         self.assertEqual(set(plan["targets"]), set(audit.SIZES))
         with self.assertRaises(ValueError):
             audit.main(["plan", str(self.root), "--turns", "1"])
@@ -109,7 +110,13 @@ class AuditTests(unittest.TestCase):
         save(self.root / "scenarios/evidence.json", bank)
         audit.main(["generate", root])
         rows = audit.cases(self.root, spec)
-        self.assertEqual(rows["0001"]["seed"], spec["discovery"][0])
+        self.assertTrue(rows["0001"]["seed"].startswith(spec["discovery"][0]))
+        for row in rows.values():
+            self.assertIn("Avoid asking him to recall", row["seed"])
+        legacy = dict(spec)
+        del legacy["fact_checks"]
+        legacy["targeted"] = {}
+        self.assertEqual(audit.cases(self.root, legacy)["0001"]["seed"], spec["discovery"][0])
         self.assertIn("A baker", rows["0002"]["seed"])
         self.assertIn("A mason", rows["0003"]["seed"])
         self.assertNotIn("A baker", str(audit.judge_context(spec, rows["0002"], [])))
