@@ -101,7 +101,7 @@ function App() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(chat, null, 2)], {type: 'application/json'}))
     const link = document.createElement('a')
     link.href = url
-    link.download = `zero-${chat.time}.json`
+    link.download = `openzero-${chat.time}.json`
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
@@ -110,7 +110,7 @@ function App() {
   const transport = [...new Set(models.map(m => backend(m) === 'MLX' ? 'Local MLX' : backend(m)))].join(' + ')
   const destination = target === 'all' ? (single ? title(models[0]) : 'all models') : title(models.find(m => m.id === target)!)
   return <>
-    <header><div className="brand"><span className="logo" />Zero <span>Playground</span></div>
+    <header><div className="brand"><span className="logo" />OpenZero <span>Playground</span></div>
       <span className="status">{models.length > 0 && <i/>}{models.length ? transport : error ? 'Offline' : 'Connecting'}</span>
       <button aria-label="History" disabled={disabled} onClick={() => show('History')}><Clock/><span>History</span></button>
       <button className="primary" disabled={disabled} onClick={() => open(fresh(models))}><Plus/>New chat</button>

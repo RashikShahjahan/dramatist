@@ -1,4 +1,4 @@
-# Serving Zero in the playground
+# Serving OpenZero in the playground
 
 The [playground](http://127.0.0.1:8766) starts with the epoch-three 275M,
 450M and 810M SFTs. Choose **Models** to add original Zero 8B or compare
@@ -15,7 +15,7 @@ npm --prefix web run build
 dramatist playground
 ```
 
-If the SFTs are missing, download the [public exports](https://huggingface.co/Rashik24/dramatist-zero-sft-epoch3)
+If the SFTs are missing, download the [public exports](https://huggingface.co/Rashik24/OpenZero-SFT-Epoch3)
 into the expected local layout. The revision below pins the three original exports.
 
 ```python
@@ -27,7 +27,7 @@ from dramatist.chat.zero import verify
 for spec in catalog().values():
     if spec.stage != "sft":
         continue
-    root = Path(snapshot_download("Rashik24/dramatist-zero-sft-epoch3",
+    root = Path(snapshot_download("Rashik24/OpenZero-SFT-Epoch3",
         revision="53bfbd4d824e29dbdd593f63ae2c657cc47b720a",
         allow_patterns=[spec.size + "/*"])) / spec.size
     for file, digest in spec.hashes().items():

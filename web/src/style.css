@@ -191,3 +191,7 @@ input, .search { background: #111216; border: 1px solid #36373f; width: 130px; b
   .targets button i { display: none }
   .presets button { font-size: 12px }
 }
+
+@media (max-width: 365px) {
+  .brand span:last-child { display: none }
+}

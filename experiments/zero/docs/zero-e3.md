@@ -4,7 +4,7 @@
 
 All three policies start from the **original, unconverted Modal exports** on volume `dramatist-sft`, under `runs/zero-three-size-lora/{275m,450m,810m}/epoch-3`. The [selection manifest](../rl/zero-rl-selection.json) pins the BF16 weights at step 522, trained with rank-64 LoRA. The existing MLX trainer and evaluator read these files directly. The SFT training record uses `backend=cuda`.
 
-The [diagnosis](zero-sft-diagnostics.md) uses 12,000 archived replies and 108 factual probes. The selected playground models are the three **step-190** exports from the expanded study. Both step 190 and the continuation at step 300 have completed the 16-turn benchmark. [Serving Zero](../../../docs/zero-serving.md) explains how to compare step 190 against its SFT parent.
+The [diagnosis](zero-sft-diagnostics.md) uses 12,000 archived replies and 108 factual probes. The expanded study selected three **step-190** exports for the earlier RL comparison. Both step 190 and the continuation at step 300 have completed the 16-turn benchmark. The [current OpenZero playground](../../../docs/zero-serving.md) compares the epoch-three SFTs with original Zero 8B.
 
 ## Remaining checks for the selected models
 
@@ -115,7 +115,7 @@ The local receipt is `runs/zero-e3/modal-evaluation.json`. On Modal, each comple
 
 ## Reopen a plan later
 
-The three complete SFT directories are now [public on Hugging Face](https://huggingface.co/Rashik24/dramatist-zero-sft-epoch3) alongside the [training dataset](https://huggingface.co/datasets/Rashik24/dramatist-zero-sft). The local receipt `runs/zero-e3/verified.json` gives the repository, pinned revision and all file digests. The backup contains nine files per size under `275m/`, `450m/` and `810m/`, plus a README and checksums. The 18 local weight files were removed after verification. That cleanup included the earlier 810M RL export and two recovery states, which are outside this backup.
+The three complete SFT directories are now [public on Hugging Face](https://huggingface.co/Rashik24/OpenZero-SFT-Epoch3) alongside the [training dataset](https://huggingface.co/datasets/Rashik24/OpenZero-SFT-6K). The local receipt `runs/zero-e3/verified.json` records the original repository name, pinned revision and file digests. The backup contains nine files per size under `275m/`, `450m/` and `810m/`, plus a README and checksums. The 18 local weight files were removed after verification. That cleanup included the earlier 810M RL export and two recovery states, which are outside this backup.
 
 To restore just the original weight file into an existing local checkpoint directory, choose one size. The other checkpoint files and original Modal exports are retained.
 

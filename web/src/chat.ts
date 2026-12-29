@@ -22,6 +22,7 @@ export const title = (m: Model) => {
   if (m.stage === 'original') return 'Original Zero 8B'
   if (m.stage === 'api') return m.label
   if (m.stage === 'base') return m.label + ' Base'
+  if (m.stage === 'sft' && m.id.endsWith('-sft-e3')) return `OpenZero ${m.size} SFT`
   const name = m.stage === 'rl' && m.label.toLowerCase().includes('inkling') ? 'Inkling ' : ''
   return `Zero ${m.size} ${name}${m.stage.toUpperCase()}`
 }

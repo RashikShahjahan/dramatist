@@ -1,4 +1,4 @@
-"""Serve the Zero playground and stream MLX, private Modal or OpenAI-compatible inference."""
+"""Serve the OpenZero playground and stream MLX, private Modal or OpenAI-compatible inference."""
 
 import argparse
 import json
@@ -216,7 +216,7 @@ def main():
         server.catalog, server.models, server.client = catalog, {}, client
         server.modal_worker = worker
         server.labels = [entry.describe() | {"id": name} for name, entry in catalog.items()]
-        print(f"Zero playground · http://127.0.0.1:{server.server_port}", flush=True)
+        print(f"OpenZero playground · http://127.0.0.1:{server.server_port}", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

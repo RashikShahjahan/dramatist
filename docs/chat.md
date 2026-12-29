@@ -2,9 +2,12 @@
 
 For local inference install `uv pip install -e '.[mlx]'` on an Apple Silicon Mac.
 
-## Zero Playground
+## OpenZero Playground
 
-Build the React website once from the repository root with Node.js 22.12+ and npm.
+The [public OpenZero Space](https://huggingface.co/spaces/Rashik24/OpenZero-Playground)
+shows recorded conversations and includes a BF16 notebook for custom prompts.
+For live inference in the local playground, build the React website once
+from the repository root with Node.js 22.12+ and npm.
 Rebuild after changing the frontend.
 
 ```sh
@@ -13,10 +16,10 @@ npm --prefix web run build
 dramatist playground
 ```
 
-Open [Zero Playground](http://127.0.0.1:8766). The Python server binds to loopback
+Visit [OpenZero Playground](http://127.0.0.1:8766). The Python server binds to loopback
 and serves the built site and streaming API. New chats start with the three
-epoch-three Zero SFTs from `runs/zero-three-size-lora/{275m,450m,810m}/epoch-3`.
-Local SFTs load on first use. See [Serving Zero](zero-serving.md) for downloads
+epoch-three OpenZero SFTs from `runs/zero-three-size-lora/{275m,450m,810m}/epoch-3`.
+Local SFTs load on first use. See [Serving OpenZero](zero-serving.md) for downloads
 and private Modal deployment. For custom local SFTs use `--runs DIR` or
 `--checkpoint DIR`. These override the standard lineup.
 

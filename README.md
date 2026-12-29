@@ -2,7 +2,10 @@
 
 Generate character dialogue, fine-tune [Olmicro](https://huggingface.co/allenai/olmicro-275m-base),
 then evaluate the checkpoint and inspect how training changed its activations.
-This example uses [Zero](characters/zero/README.md) and the 275M base model.
+[OpenZero](https://huggingface.co/collections/Rashik24/openzero-6b3415c572e3157c7514d158)
+is a character research project within Dramatist. Explore the three supervised
+models alongside Moving Castles Zero in the [public playground](https://huggingface.co/spaces/Rashik24/OpenZero-Playground).
+The example below uses [Zero](characters/zero/README.md) and the 275M base model.
 
 ## Setup
 
@@ -59,9 +62,9 @@ Replace `--plan-only` with `--resume` to run the saved cases. The target runs
 locally. The partner and judge make **12 paid requests** before retries.
 Read `runs/eval/sft-pilot/summary.json` for break rates and fidelity scores.
 
-The [three Zero epoch-3 SFTs](https://huggingface.co/Rashik24/dramatist-zero-sft-epoch3),
-[training dataset](https://huggingface.co/datasets/Rashik24/dramatist-zero-sft)
-and [Petri-Bloom evaluation](https://huggingface.co/datasets/Rashik24/dramatist-zero-petri-bloom)
+The [three OpenZero epoch-3 SFTs](https://huggingface.co/Rashik24/OpenZero-SFT-Epoch3),
+[training dataset](https://huggingface.co/datasets/Rashik24/OpenZero-SFT-6K)
+and [Petri-Bloom evaluation](https://huggingface.co/datasets/Rashik24/OpenZero-Petri-Bloom)
 are public. Compare them with original Zero in the [playground](docs/zero-serving.md)
 or review the [audit protocol](docs/zero-audit.md).
 

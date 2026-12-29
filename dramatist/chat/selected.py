@@ -1,4 +1,4 @@
-"""Current Zero playground selection from the original Modal training volume."""
+"""Current OpenZero playground selection from the original Modal training volume."""
 
 from dramatist.chat.zero import Export
 from experiments.zero import config

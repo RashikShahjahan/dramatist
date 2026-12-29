@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<title>Zero · Petri Bloom radar</title>
+<title>OpenZero · Petri Bloom radar</title>
 <style>
   :root {
     color-scheme: light dark;
@@ -37,7 +37,7 @@
 <body>
 <main>
 <div id="zero-radar">
-  <h2>Zero · Petri Bloom pass rates</h2>
+  <h2>OpenZero · Petri Bloom pass rates</h2>
   <div class="viz-row radar-metric" role="group" aria-label="Measure" hidden>
     <button type="button" class="btn" value="pass" aria-pressed="true">Pass rate</button>
     <button type="button" class="btn" value="inconclusive" aria-pressed="false">Inconclusive rate</button>
@@ -113,10 +113,10 @@
   metrics.querySelector('[value="inconclusive"]').hidden = !followup;
   let metric = 'pass';
   if (followup) {
-    root.querySelector('h2').textContent = 'Zero · Petri Bloom after follow-up';
+    root.querySelector('h2').textContent = 'OpenZero · Petri Bloom after follow-up';
   }
   if (!groups.factual) {
-    root.querySelector('h2').textContent = 'Zero · Petri Bloom behavioral results';
+    root.querySelector('h2').textContent = 'OpenZero · Petri Bloom behavioral results';
   }
   const family = root.querySelector('#radar-family');
   const group = root.querySelector('#radar-group');
