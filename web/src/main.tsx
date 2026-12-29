@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowUp, Columns2, Download, History as Clock, Plus, RotateCcw, SlidersHorizontal, Sparkles, Square } from 'lucide-react'
-import { defaults, fresh, generate, title, type Chat, type Model, type Turn } from './chat'
+import { backend, defaults, fresh, generate, title, type Chat, type Model, type Turn } from './chat'
 import { History, Modal, Parameters, Picker } from './dialogs'
 import { Panel } from './Panel'
 import './style.css'
@@ -34,11 +34,7 @@ function App() {
       if (!list.length) throw Error()
       setCatalog(list)
       // External calls require an explicit choice when local checkpoints exist.
-      const local = list.filter(m => m.stage !== 'api' && m.stage !== 'base')
-      const order = {sft: 0, rl: 1, api: 2, base: 3}
-      const initial = list[0].source === 'Modal'
-        ? list.filter(m => m.stage === 'rl').slice(0, 3)
-        : local.sort((a,b) => order[a.stage] - order[b.stage]).slice(0, 3)
+      const initial = list.filter(m => m.stage === 'sft').slice(0, 3)
       setChat(fresh(initial.length ? initial : list.slice(0, 1)))
       try { setHistory(JSON.parse(localStorage.getItem(historyKey) || '[]')) }
       catch { warn('Chat history is unavailable in this browser.') }
@@ -111,9 +107,7 @@ function App() {
   }
 
   const pick = () => show('Select models')
-  const transport = models[0]?.source === 'Modal' ? 'Modal · L4' :
-    models.every(m => m.stage !== 'api') ? 'Local MLX' :
-    models.every(m => m.stage === 'api') ? 'API server' : 'MLX + API'
+  const transport = [...new Set(models.map(m => backend(m) === 'MLX' ? 'Local MLX' : backend(m)))].join(' + ')
   const destination = target === 'all' ? (single ? title(models[0]) : 'all models') : title(models.find(m => m.id === target)!)
   return <>
     <header><div className="brand"><span className="logo" />Zero <span>Playground</span></div>
@@ -132,7 +126,7 @@ function App() {
         </button>
       </div>
       {!single && <nav>{models.map((m, i) => <button key={m.id} className={`tone${i}`} aria-pressed={active === i}
-        onClick={() => {activate(i); focus(false)}}>{m.source === 'Modal' ? m.size : 'ABC'[i]} · {m.stage.toUpperCase()}</button>)}</nav>}
+        onClick={() => {activate(i); focus(false)}}>{m.stage === 'original' ? 'Original' : m.stage === 'sft' ? m.size : 'ABCD'[i]}</button>)}</nav>}
       <div className={`panels count${focused ? 1 : models.length}`}>
         {models.map((model, i) => <Panel key={chat.id + model.id} {...{model, turns, single, busy, focused, pick}}
           index={i} visible={i === active} toggle={() => {activate(i); focus(!focused)
@@ -161,7 +155,7 @@ function App() {
               onClick={() => {setTarget('all'); focus(false)}}>All models</button>
             {models.map((m, i) => <button type="button" className={`tone${i}`} key={m.id}
               title={title(m)} disabled={busy} aria-pressed={target === m.id}
-              onClick={() => {activate(i); setTarget(m.id)}}><i/>{'ABC'[i]}</button>)}
+              onClick={() => {activate(i); setTarget(m.id)}}><i/>{'ABCD'[i]}</button>)}
           </div>}
           <div className="spacer"/>
           <span>Shift + Enter for a new line</span>

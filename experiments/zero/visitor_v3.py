@@ -442,10 +442,11 @@ def audit_journals(folder, plan, rows):
 
     size = plan.get("review_size", "275m")
     if (
-        size not in audit.SIZES
-        or folder.name != size
-        or plan["targets"][size] != catalog()[f"zero-{size}-sft-e3"].sha256
-        or read_json(folder / "backend.json") != {"backend": "local"}
+        folder.name != size
+        or (
+            size in audit.SIZES and plan["targets"][size] != catalog()[f"zero-{size}-sft-e3"].sha256
+        )
+        or read_json(folder / "backend.json") != audit.review_backend(plan, size)
     ):
         raise ValueError("Changed checkpoint or backend")
     owners = {}

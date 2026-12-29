@@ -53,8 +53,10 @@ main { margin: 0 auto; width: min(100%, 1720px); padding: 0 var(--gutter) clamp(
 .caption, .parameters span, .tools span { color: var(--muted); font-weight: 400 }
 .parameters span { padding-right: 13px; border-right: 1px solid #393a41; margin-right: 3px }
 .panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; min-height: 0; flex: 1 }
+.count4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px }
 .count3 { grid-template-columns: repeat(3, minmax(0, 1fr)) }
 .count1 { grid-template-columns: minmax(0, 1fr) }
+.tone3 { --accent: #82b7ff }
 .tone0 { --accent: #b4a0ff }
 .tone1 { --accent: #ffac7c }
 .tone2 { --accent: #6cdeca }
@@ -132,6 +134,17 @@ input, .search { background: #111216; border: 1px solid #36373f; width: 130px; b
 .saved { border-top: 1px solid var(--line); padding: 5px 0 }
 .saved button:first-child { flex: 1; min-width: 0; text-align: left; flex-direction: column; align-items: start; gap: 3px; white-space: normal; overflow-wrap: anywhere }
 .saved span { width: 100% }
+@media (min-width: 761px) and (max-width: 1440px) {
+  .count4 .panel-head { gap: 2px; padding: 10px 8px }
+  .count4 em { display: none }
+  .count4 .expand { margin-left: auto }
+  .count4 .identity { gap: 7px }
+  .count4 strong { font-size: 14px }
+  .count4 .empty span { font-size: 12px; letter-spacing: 0 }
+}
+@media (min-width: 761px) and (max-width: 1080px) {
+  .count4 { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0,1fr)) }
+}
 @media (max-width: 1040px) {
   :root { --gutter: 20px }
   .panels { gap: 12px }
@@ -170,4 +183,11 @@ input, .search { background: #111216; border: 1px solid #36373f; width: 130px; b
   .again { padding: 0 0 7px }
   .tools { margin-top: 5px }
   .panel-head, .composer { padding-block: 6px }
+}
+
+@media (max-width: 430px) {
+  .targets, .tools { gap: 3px }
+  .targets button { padding-inline: 6px }
+  .targets button i { display: none }
+  .presets button { font-size: 12px }
 }

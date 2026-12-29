@@ -59,8 +59,11 @@ Replace `--plan-only` with `--resume` to run the saved cases. The target runs
 locally. The partner and judge make **12 paid requests** before retries.
 Read `runs/eval/sft-pilot/summary.json` for break rates and fidelity scores.
 
-For open-ended and targeted audits of the three Zero epoch-3 SFT checkpoints,
-see [Petri Bloom audits](docs/zero-audit.md).
+The [three Zero epoch-3 SFTs](https://huggingface.co/Rashik24/dramatist-zero-sft-epoch3),
+[training dataset](https://huggingface.co/datasets/Rashik24/dramatist-zero-sft)
+and [Petri-Bloom evaluation](https://huggingface.co/datasets/Rashik24/dramatist-zero-petri-bloom)
+are public. Compare them with original Zero in the [playground](docs/zero-serving.md)
+or review the [audit protocol](docs/zero-audit.md).
 
 ## 4. [Compare training and prompting](docs/interpretability.md)
 

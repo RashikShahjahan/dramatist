@@ -115,7 +115,7 @@ The local receipt is `runs/zero-e3/modal-evaluation.json`. On Modal, each comple
 
 ## Reopen a plan later
 
-The three complete SFT directories are backed up together in a private Hugging Face model repository. The local receipt `runs/zero-e3/verified.json` gives the repository, pinned revision and all file digests. The backup contains nine files per size under `275m/`, `450m/` and `810m/`, plus a README and checksums. The 18 local weight files were removed after verification. That cleanup included the earlier 810M RL export and two recovery states, which are outside this backup.
+The three complete SFT directories are now [public on Hugging Face](https://huggingface.co/Rashik24/dramatist-zero-sft-epoch3) alongside the [training dataset](https://huggingface.co/datasets/Rashik24/dramatist-zero-sft). The local receipt `runs/zero-e3/verified.json` gives the repository, pinned revision and all file digests. The backup contains nine files per size under `275m/`, `450m/` and `810m/`, plus a README and checksums. The 18 local weight files were removed after verification. That cleanup included the earlier 810M RL export and two recovery states, which are outside this backup.
 
 To restore just the original weight file into an existing local checkpoint directory, choose one size. The other checkpoint files and original Modal exports are retained.
 

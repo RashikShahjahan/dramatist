@@ -1,6 +1,6 @@
 export type Model = {
   id: string
-  stage: 'base' | 'sft' | 'rl' | 'api'
+  stage: 'base' | 'sft' | 'original' | 'api' | 'rl'
   size: string
   label: string
   source: string
@@ -19,6 +19,7 @@ export type Chat = { id: string, models: Model[], turns: Turn[], time: number }
 export const backend = (m: Model) => m.source === 'Modal' ? 'Modal' : m.stage === 'api' ? 'API' : 'MLX'
 
 export const title = (m: Model) => {
+  if (m.stage === 'original') return 'Original Zero 8B'
   if (m.stage === 'api') return m.label
   if (m.stage === 'base') return m.label + ' Base'
   const name = m.stage === 'rl' && m.label.toLowerCase().includes('inkling') ? 'Inkling ' : ''
@@ -26,7 +27,7 @@ export const title = (m: Model) => {
 }
 export function detail(m: Model) {
   if (m.stage === 'api') return m.source
-  if (m.source === 'Modal') return m.label
+  if (m.source === 'Modal' || m.label === 'Epoch 3') return m.label
   if (m.stage === 'base') return 'Olmicro · Pretrained'
   if (m.label === 'zero-810m-sft-3ep/epoch-2') return 'Epoch 2 of 3'
   if (m.label === 'zero-810m-inkling/rl/step-300') return 'Step 300'

@@ -1,4 +1,4 @@
-// Project three parametric surfaces as fine, luminous strands of points.
+// Project four parametric surfaces as fine, luminous strands of points.
 const {sin, cos, PI} = Math;
 const tau = 2 * PI;
 
@@ -21,9 +21,15 @@ function knot(u, v) {
   return [r * cos(2 * u), r * sin(2 * u), 36 * sin(3 * u) + 20 * sin(v)];
 }
 
+function orbit(u, v) {
+  const r = 74 + 22 * cos(v);
+  return [r * cos(u), r * sin(u), 23 * sin(v) + 32 * cos(2 * u)];
+}
+
 export function draw(canvas, name) {
   const ctx = canvas.getContext('2d');
   const [surface, tilt, twist, rows, columns] = {
+    original: [orbit, .85, .4, 72, 310],
     base: [sphere, .29, -.4, 74, 220],
     sft: [ribbon, .82, -.57, 54, 370],
     rl: [knot, .23, -.27, 42, 450],

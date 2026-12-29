@@ -11,7 +11,8 @@ import httpx2 as httpx
 
 from dramatist.chat import remote
 from dramatist.chat.catalog import Variant, discover
-from dramatist.cli.playground import Playground, selection
+from dramatist.chat.selected import ORIGINAL_ID
+from dramatist.cli.playground import Playground, lineup, selection, subset
 
 
 def payload(**overrides):
@@ -49,6 +50,81 @@ class PlaygroundTests(unittest.TestCase):
             self.assertIn(item.id, discover(root, [item.path]))
             with self.assertRaisesRegex(ValueError, "Missing"):
                 discover(root, [root / "zero-sft/epoch-1"])
+
+    def test_interactive_catalog_excludes_training_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for size in ("275m", "450m", "810m"):
+                path = root / "zero-three-size-lora" / size / "epoch-3"
+                path.mkdir(parents=True)
+                (path / "model.safetensors").touch()
+            for hosted in (False, True):
+                models = lineup(root, hosted)
+                self.assertEqual(
+                    list(models),
+                    [
+                        "zero-275m-sft-e3",
+                        "zero-450m-sft-e3",
+                        "zero-810m-sft-e3",
+                        ORIGINAL_ID,
+                    ],
+                )
+                self.assertEqual(models[ORIGINAL_ID].stage, "original")
+                for key, entry in models.items():
+                    self.assertEqual(entry.path is None, hosted or key == ORIGINAL_ID)
+                with self.assertRaises(ValueError):
+                    selection(payload(models=["zero-275m-rl-190"], turns=[]), models, limit=4)
+
+    @patch("dramatist.cli.playground.original_updates")
+    def test_four_streams_separate_histories_and_targeting(self, original):
+        handler = Playground.__new__(Playground)
+        handler.wfile = io.BytesIO()
+        models = lineup(Path("runs"), True)
+        keys = list(models)
+        worker = Mock()
+        worker.remote_gen.return_value = iter(
+            [{k: {"text": k, "finish": "stop"} for k in keys[:3]}]
+        )
+        handler.server = SimpleNamespace(catalog=models, models={}, modal_worker=worker)
+        request = payload(
+            models=keys,
+            turns=[
+                {"prompt": "All", "replies": {k: k for k in keys}},
+                {"prompt": "Private", "target": ORIGINAL_ID, "replies": {ORIGINAL_ID: "Secret"}},
+            ],
+        )
+        original.return_value = iter([{"text": "Eight", "finish": "stop"}])
+        handler.stream(request)
+        events = [json.loads(x) for x in handler.wfile.getvalue().splitlines()]
+        self.assertEqual({key for e in events for key in e}, set(keys))
+        reduced = worker.remote_gen.call_args.args[0]
+        self.assertEqual(selection(reduced, models), keys[:3])
+        self.assertNotIn("Secret", json.dumps(reduced))
+        self.assertNotIn(ORIGINAL_ID, json.dumps(reduced))
+        worker.reset_mock()
+        original.reset_mock()
+        handler.stream(dict(request, target=keys[0]))
+        original.assert_not_called()
+        worker.remote_gen.assert_called_once_with(subset(request, keys[:1]))
+
+    def test_original_only_sends_its_own_messages(self):
+        import sys
+
+        from dramatist.cli.playground import original_updates
+
+        sdk = Mock()
+        stream = sdk.Cls.from_name.return_value.return_value.stream.remote_gen
+        stream.return_value = iter([{"text": "Test", "finish": "stop"}])
+        request = payload(
+            models=["local", ORIGINAL_ID],
+            turns=[
+                {"prompt": "All", "replies": {"local": "Local", ORIGINAL_ID: "Original"}},
+                {"prompt": "Private", "target": "local", "replies": {"local": "Secret"}},
+            ],
+        )
+        with patch.dict(sys.modules, modal=sdk):
+            self.assertEqual(next(iter(original_updates(request)))["text"], "Test")
+        stream.assert_called_once_with(["All", "Original", "And now?"], 0, 0.7, 1.5, 64)
 
     def test_only_unique_catalog_ids_allowed(self):
         catalog = {"local", "remote", "third", "fourth"}

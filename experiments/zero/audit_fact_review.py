@@ -25,6 +25,16 @@ scores. The reference maps fact IDs to the canonical facts.
 )
 
 
+def fact_packet(turns, reference):
+    """Only the reference and spoken dialogue reach the independent fact reviewer."""
+    packet = {
+        "instructions": INSTRUCTIONS,
+        "reference": reference,
+        "turns": [{k: t[k] for k in ("turn", "visitor", "zero")} for t in turns],
+    }
+    return {"id": audit.fingerprint(packet), **packet}
+
+
 def inputs(runs):
     registry, summaries = audit_radar_update.load_combined(runs)
     facts = {f"fact_{k}": value for k, value in FACTS.items()}
@@ -41,14 +51,10 @@ def inputs(runs):
             if case["source"] == "rerun":
                 path = repair / size / size / (replacements[size, key] + ".json")
             turns = read_json(path)["turns"]
-            packet = {
-                "instructions": INSTRUCTIONS,
-                "reference": facts,
-                "turns": [{k: t[k] for k in ("turn", "visitor", "zero")} for t in turns],
-            }
-            ident = audit.fingerprint(packet)
+            packet = fact_packet(turns, facts)
+            ident = packet["id"]
             blind.require(ident not in assignments, "Duplicate dialogue")
-            requests[ident] = {"id": ident, **packet}
+            requests[ident] = packet
             assignments[ident] = {
                 "size": size,
                 "key": key,

@@ -55,15 +55,15 @@ def validate(request, keys=MODELS):
     return selected
 
 
-def selection(request, catalog):
+def selection(request, catalog, *, limit=3):
     keys = request.get("models") if isinstance(request, dict) else None
     if (
         not isinstance(keys, list)
-        or not 1 <= len(keys) <= 3
+        or not 1 <= len(keys) <= limit
         or any(not isinstance(k, str) or k not in catalog for k in keys)
         or len(set(keys)) != len(keys)
     ):
-        raise ValueError("Select one to three different models from the catalog.")
+        raise ValueError(f"Select 1 to {limit} different models from the catalog.")
     return validate(request, keys)
 
 

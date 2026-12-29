@@ -16,16 +16,18 @@ export function Picker({catalog, selected, apply}: {
 }) {
   const [models, set] = useState(selected)
   const [query, search] = useState('')
-  const rl = catalog.filter(m => m.source === 'Modal' && m.stage === 'rl')
-  const pairs = rl.map(model => catalog.filter(m => m.size === model.size && m.source === 'Modal'))
+  const sfts = catalog.filter(m => m.stage === 'sft')
+  const original = catalog.find(m => m.stage === 'original')
   const filtered = catalog.filter(m => [title(m), m.source, m.label, m.id].join(' ').toLowerCase().includes(query.toLowerCase()))
   return <>
-    <p>Choose up to three variants. Changing the selection starts a new chat.</p>
-    {rl.length === 3 && pairs.every(pair => pair.length === 2) &&
+    <p>Choose up to four models. Changing the selection starts a new chat.</p>
+    {original && <p>Original Zero runs in BF16 on Modal. Selecting it sends its conversation to a paid GPU on each request.</p>}
+    {original && sfts.length === 3 &&
       <div className="presets" role="group" aria-label="Quick comparisons">
-        <button onClick={() => {search(''); set(rl)}}>All RL</button>
-        {pairs.map(([a, b]) => <button key={a.size} onClick={() => {search(''); set([b, a])}}>
-          {a.size} pair
+        <button onClick={() => {search(''); set(sfts)}}>All SFTs</button>
+        <button onClick={() => {search(''); set([...sfts, original])}}>Compare all four</button>
+        {sfts.map(m => <button key={m.id} onClick={() => {search(''); set([m, original])}}>
+          {m.size} vs 8B
         </button>)}
       </div>}
     <div className="search"><Search/><input aria-label="Search models" placeholder="Search models or checkpoints" value={query}
@@ -33,7 +35,7 @@ export function Picker({catalog, selected, apply}: {
     <div className="list">{!filtered.length && <p>No matching models.</p>}
       {filtered.map(m => {
         const active = models.some(v => v.id === m.id)
-        return <button className="option" key={m.id} aria-pressed={active} disabled={!active && models.length === 3}
+        return <button className="option" key={m.id} aria-pressed={active} disabled={!active && models.length === 4}
           onClick={() => set(active ? models.filter(v => v.id !== m.id) : [...models, m])}>
           <span className="box">{active && <Check/>}</span>
           <span>{title(m)}<small>{m.stage === 'api' ? m.source : m.label}</small></span>
@@ -41,7 +43,7 @@ export function Picker({catalog, selected, apply}: {
         </button>
       })}
     </div>
-    <footer><span>{models.length} of 3 selected</span>
+    <footer><span>{models.length} of 4 selected</span>
       <button disabled={!models.length} className="primary" onClick={() => apply(models)}>Apply selection</button>
     </footer>
   </>
@@ -76,7 +78,7 @@ export function History({items, catalog, open, remove}: {
     <div className="list">{items.map(c => {
       const available = c.models.every(m => catalog.some(v => v.id === m.id))
       return <div className="saved" key={c.id}>
-        <button disabled={!available} onClick={() => open(c)}><span>{c.turns[0].prompt}</span>
+        <button disabled={!available} onClick={() => open({...c, models: c.models.map(m => catalog.find(v => v.id === m.id)!)})}><span>{c.turns[0].prompt}</span>
           <small>{c.models.map(title).join(' · ')}</small>
           <small>{available ? new Date(c.time).toLocaleString() : 'Model unavailable'}</small>
         </button>

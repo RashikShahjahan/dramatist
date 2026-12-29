@@ -15,6 +15,7 @@
     --viz-series-1: light-dark(#1965bc, #7cbaff);
     --viz-series-2: light-dark(#bc5317, #ffa866);
     --viz-series-3: light-dark(#087666, #6ddac6);
+    --viz-series-4: light-dark(#8237ad, #db9aff);
     font: 15px/1.45 system-ui, sans-serif;
     background: var(--background);
     color: var(--foreground);
@@ -57,12 +58,14 @@
       <div class="key"></div>
       <svg role="img" aria-label="Pass rate from zero at the center to 100% at the rim. Exact values in the table."></svg>
     </div>
+    <div class="table-wrap">
     <table>
       <caption>Passed / valid conversations</caption>
       <thead></thead>
       <tbody></tbody>
       <tfoot></tfoot>
     </table>
+    </div>
   </div>
 </div>
 <style>
@@ -77,6 +80,7 @@
   #zero-radar .details :is(th,td) { padding-block: 4px }
   #zero-radar .details tbody th { overflow-wrap: anywhere }
   #zero-radar .plot { min-width: 0 }
+  #zero-radar .table-wrap { min-width: 0; overflow-x: auto }
   #zero-radar .key { display: flex; flex-wrap: wrap; justify-content: center; gap: .6em 1.25em; font-size: 13px }
   #zero-radar .key span { display: inline-flex; align-items: center; gap: 5px }
   #zero-radar .plot > svg { display: block; width: 100%; margin-top: 6px; overflow: visible }
@@ -89,7 +93,7 @@
   #zero-radar td { font-weight: 600 }
   #zero-radar small { display: block; font-size: 12px; color: var(--muted-foreground); font-weight: 400 }
   #zero-radar .active { background: color-mix(in srgb, var(--foreground) 6%, transparent) }
-  @container (min-width: 680px) {
+  @container (min-width: 800px) {
     #zero-radar .radar-layout { grid-template-columns: 1.15fr 1fr }
   }
   @container (max-width: 350px) {
@@ -119,8 +123,9 @@
   const layout = root.querySelector('.radar-layout');
   let names, series, rows;
   const svg = root.querySelector('.plot > svg');
-  const colors = sizes.map(s => 'var(--viz-series-' + (['275M','450M','810M'].indexOf(s) + 1) + ')');
-  const dashes = ['none', '6 4', '2 3'];
+  const styles = sizes.map(s => ['275M','450M','810M','8B'].indexOf(s));
+  const colors = styles.map(i => 'var(--viz-series-' + (i + 1) + ')');
+  const dashes = styles.map(i => ['none', '6 4', '2 3', '10 3 2 3'][i]);
   const label = name => name[0].toUpperCase() + name.slice(1);
   function draw(parent, tag, attrs, text) {
     const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -132,9 +137,11 @@
   function marker(parent, i, x, y) {
     // Different silhouettes keep coincident scores visible.
     const props = {fill: colors[i], transform: 'translate(' + x + ' ' + y + ')'};
-    if (i === 0) draw(parent, 'circle', {...props, r: 5});
-    if (i === 1) draw(parent, 'rect', {...props, x: -3.5, y: -3.5, width: 7, height: 7});
-    if (i === 2) draw(parent, 'path', {...props, d: 'M0 -4 L4 3 H-4 Z'});
+    if (styles[i] === 0) draw(parent, 'circle', {...props, r: 5});
+    if (styles[i] === 1) draw(parent, 'rect', {...props, x: -3.5, y: -3.5, width: 7, height: 7});
+    if (styles[i] === 2) draw(parent, 'path', {...props, d: 'M0 -4 L4 3 H-4 Z'});
+    if (styles[i] === 3) draw(parent, 'path', {...props, d: 'M0 -6 L5 0 0 6 -5 0 Z',
+      fill: 'var(--background)', stroke: colors[i], 'stroke-width': 2});
   }
   const head = root.querySelector('thead').insertRow();
   function heading(row, text, scope) {
@@ -150,7 +157,7 @@
     const icon = draw(item, 'svg', {width: 30, height: 14, 'aria-hidden': true});
     draw(icon, 'path', {d: 'M0 7 H30', stroke: colors[i], 'stroke-width': 2.5, 'stroke-dasharray': dashes[i]});
     marker(icon, i, 15, 7);
-    item.append(size);
+    item.append(size === '8B' ? 'Original Zero · 8B BF16' : size);
     root.querySelector('.key').append(item);
     heading(head, size, 'col').style.color = colors[i];
   });

@@ -4,6 +4,7 @@ import argparse
 import json
 import mimetypes
 import os
+import secrets
 import threading
 import traceback
 from concurrent.futures import ThreadPoolExecutor
@@ -15,11 +16,62 @@ from urllib.parse import urlsplit
 import httpx2 as httpx
 
 from dramatist.chat import remote
-from dramatist.chat.catalog import discover
-from dramatist.chat.comparison import Checkpoint, local_updates, selection
+from dramatist.chat.catalog import Variant, discover
+from dramatist.chat.comparison import Checkpoint, local_updates, messages, selection
+from dramatist.chat.selected import APP, ORIGINAL_APP, ORIGINAL_ID
+from dramatist.chat.selected import catalog as selected_catalog
 from dramatist.cli.chat import STATIC, Handler
 
 SITE = STATIC / "dist"
+
+
+def lineup(runs, modal):
+    """Keep the evaluation archive separate from the interactive selection."""
+    entries = {}
+    for key, spec in selected_catalog().items():
+        if spec.stage != "sft":
+            continue
+        path = runs / Path(spec.path).relative_to("runs")
+        if modal or (path / "model.safetensors").is_file():
+            entries[key] = Variant(
+                None if modal else path,
+                "sft",
+                spec.size.upper(),
+                spec.detail,
+                "Modal" if modal else "Local MLX",
+            )
+    entries[ORIGINAL_ID] = Variant(None, "original", "8B", "Moving Castles · BF16", "Modal")
+    return entries
+
+
+def subset(request, keys):
+    """Send a worker only the prior messages for its own recipients."""
+    turns = []
+    for turn in request["turns"]:
+        for key in keys:
+            if key in turn["replies"]:
+                turns.append(
+                    {
+                        "prompt": turn["prompt"],
+                        "target": key,
+                        "replies": {key: turn["replies"][key]},
+                    }
+                )
+    return dict(request, models=keys, target="all", turns=turns)
+
+
+def original_updates(request):
+    import modal
+
+    worker = modal.Cls.from_name(ORIGINAL_APP, "Zero")()
+    lines = [msg["content"] for msg in messages(request, ORIGINAL_ID)]
+    yield from worker.stream.remote_gen(
+        lines,
+        request["seed"],
+        request["temperature"],
+        request["presence_penalty"],
+        request["max_tokens"],
+    )
 
 
 class Playground(Handler):
@@ -47,22 +99,25 @@ class Playground(Handler):
 
         catalog = self.server.catalog
         try:
-            selected = selection(request, catalog)
+            selected = selection(request, catalog, limit=4)
+            if request.get("seed") is None:
+                request = dict(request, seed=secrets.randbits(32))
         except (TypeError, ValueError) as exc:
             return send({"error": str(exc)})
 
-        if getattr(self.server, "modal_worker", None) is not None:
-            import modal
-
+        def run_modal(keys, stream):
+            pending = set(keys)
             try:
-                for update in self.server.modal_worker.remote_gen(request):
+                for update in stream:
                     send(update)
+                    pending.difference_update(k for k, v in update.items() if v["finish"])
             except ConnectionError:
                 raise
-            except (modal.Error, OSError, ValueError, RuntimeError, ImportError, TypeError):
+            except Exception:  # noqa: BLE001 - remote workers may propagate arbitrary exceptions.
                 traceback.print_exc()
-                send({"error": "Modal inference failed. Check the deployment and backend log."})
-            return
+            if pending:
+                reason = "Modal inference failed. Check the deployment and backend log."
+                send({k: {"text": reason, "finish": "error"} for k in pending})
 
         def run_remote(key):
             try:
@@ -73,8 +128,18 @@ class Playground(Handler):
                 send({key: {"text": reason, "finish": "error"}})
 
         local = [key for key in selected if catalog[key].path]
-        with ThreadPoolExecutor(max_workers=3) as pool:
-            jobs = [pool.submit(run_remote, key) for key in selected if key not in local]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            jobs = [pool.submit(run_remote, k) for k in selected if catalog[k].stage == "api"]
+            if ORIGINAL_ID in selected:
+                stream = ({ORIGINAL_ID: reply} for reply in original_updates(request))
+                jobs.append(pool.submit(run_modal, [ORIGINAL_ID], stream))
+            hosted = [k for k in selected if k != ORIGINAL_ID and catalog[k].source == "Modal"]
+            if hosted:
+
+                def hosted_updates():
+                    yield from self.server.modal_worker.remote_gen(subset(request, hosted))
+
+                jobs.append(pool.submit(run_modal, hosted, hosted_updates()))
             # Drop unused weights before allocating the new lineup.
             models = self.server.models
             for key in list(models):
@@ -101,7 +166,7 @@ class Playground(Handler):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8766)
-    parser.add_argument("--runs", type=Path, default=Path("runs"))
+    parser.add_argument("--runs", type=Path, help="Discover SFTs in a custom runs directory")
     parser.add_argument("--checkpoint", type=Path, action="append", default=[])
     parser.add_argument(
         "--api-base", default=os.getenv("ZERO_API_BASE"), help="API URL including /v1"
@@ -128,13 +193,16 @@ def main():
                     import modal
                 except ImportError:
                     parser.error("Install modal==1.7.1 to use --modal")
-                from dramatist.chat.selected import APP
-                from dramatist.chat.selected import catalog as selected_catalog
-
-                catalog = selected_catalog()
+                catalog = lineup(Path("runs"), modal=True)
                 worker = modal.Function.from_name(APP, "generate")
             else:
-                catalog = {} if args.api_only else discover(args.runs, args.checkpoint)
+                if args.api_only:
+                    catalog = {}
+                elif args.runs or args.checkpoint:
+                    found = discover(args.runs or Path("runs"), args.checkpoint)
+                    catalog = {k: v for k, v in found.items() if v.stage == "sft"}
+                else:
+                    catalog = lineup(Path("runs"), modal=False)
             if args.api_base:
                 client = stack.enter_context(remote.connect(args.api_base))
                 for entry in remote.variants(client, args.api_model):
@@ -147,10 +215,7 @@ def main():
         server.worker = stack.enter_context(ThreadPoolExecutor(max_workers=1))
         server.catalog, server.models, server.client = catalog, {}, client
         server.modal_worker = worker
-        server.labels = [
-            entry.describe(name) if args.modal else entry.describe()
-            for name, entry in catalog.items()
-        ]
+        server.labels = [entry.describe() | {"id": name} for name, entry in catalog.items()]
         print(f"Zero playground · http://127.0.0.1:{server.server_port}", flush=True)
         try:
             server.serve_forever()

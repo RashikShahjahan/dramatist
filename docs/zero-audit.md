@@ -95,7 +95,7 @@ separates the 258 behavioral assignments per checkpoint from the full archive.
 
 ### Radar chart
 
-The [interactive comparison of 275M, 450M and 810M](zero-v3-radar.html)
+The [interactive comparison of the three SFTs and original Zero 8B](zero-v3-radar.html)
 opens offline. Download the HTML file from GitHub and open it in a browser.
 It contains only aggregate results from the 258 behavioral conversations
 per checkpoint, with the follow-up decisions applied.
@@ -105,6 +105,12 @@ per checkpoint, with the follow-up decisions applied.
 | 275M | 142/228 | 30/258 | 57/258 | 72 |
 | 450M | 148/229 | 29/258 | 44/258 | 59 |
 | 810M | 160/233 | 25/258 | 44/258 | 61 |
+| Original Zero 8B BF16 | 144/247 | 11/258 | 42/258 | 78 |
+
+On the 227 assignments with conclusive grades for both 810M and original Zero,
+810M passed 156 and original Zero passed 131. Both passed 106. These are
+matched assignments with live, model-specific dialogue. The result describes
+this development bank, where 210 of 258 assignments cover constitutional traits.
 
 **Factual flags** shows the share of reviewed chats with at least one
 contradiction, including chats with inconclusive behavioral outcomes.
@@ -141,6 +147,48 @@ python -m experiments.zero.audit_radar \
   -o runs/zero-v3-original-comparison.html
 ```
 
+#### Original Zero on Modal
+
+The 8B series uses the [released Moving Castles model](https://huggingface.co/movingcastles/zero/tree/5a09d31a272fbce115a74b4240b9b0afc4c0c636)
+after SFT and RL. The smaller models are SFT checkpoints. Differences may
+reflect both training and model size.
+
+The comparison uses the same 258 behavioral assignments, profiles, briefs,
+Sol visitor prompt and blinded Astra rubrics as the archived SFT runs.
+Each visitor responds live to the model. The 57 reference facts are checked
+separately on the resulting dialogues, including inconclusive cases.
+The published Moving Castles benchmark uses different conversations and scoring.
+
+The final 8B series includes 241 original verdicts, four replacement chats
+for missed visitor probes and 13 primary regrades on the original dialogue.
+The factual review required a second check on disputed turns in 22 chats.
+All 4,128 replies in the final set reached a stop token within the generation cap.
+
+The Modal worker verifies all four weight shards before loading them in BF16
+on one L40S. It uses the shipped chat template without a system message,
+both EOS tokens, temperature 0.7, presence penalty 1.5 and a 1,024-token cap.
+The release has two RoPE settings. We pass the native
+`rope_parameters.rope_theta` value of 1,000,000 to vLLM 0.11.2 and verify it
+at startup because [this version reads the legacy top-level field](https://github.com/vllm-project/vllm/blob/v0.11.2/vllm/model_executor/models/qwen3.py#L160).
+An interrupted attempt using the legacy value of 10,000 is excluded in full.
+
+These commands use the local frozen bank in `runs/movingcastles-zero-v3-full`
+and the three archived SFT runs. The first command checks the assignments
+offline. The next three use Modal and signed-in Codex as needed. Review can
+run alongside generation. Finish uses the same visitor retry, primary
+regrade and factual disagreement rules as the SFT comparison.
+
+```sh
+py=runs/zero-audit-env/bin/python
+"$py" -m experiments.zero.original_zero prepare
+"$py" -m experiments.zero.original_zero run --workers 24
+"$py" -m experiments.zero.original_zero review --workers 8
+"$py" -m experiments.zero.original_zero_results finish
+```
+
+Once `runs/zero-v3-conversation-full-8b/verified.json` exists, the offline
+refresh below verifies the 8B evidence and includes it in the combined chart.
+
 #### Historical 435-case study with visitor reruns and regrades
 
 After both follow-up reports have been verified, refresh the combined radar
@@ -159,7 +207,7 @@ stand. This combination uses two evidence standards. The verified original
 summaries stay unchanged, and the first refresh preserves the earlier
 charts with a `-strict.html` suffix.
 
-`runs/zero-v3-radar.html` and the three checkpoint charts exclude the 177
+`runs/zero-v3-radar.html` and the individual SFT charts exclude the 177
 retired factual assignments per checkpoint. They show passes divided
 by conclusive cases. **Inconclusive rate** shows unresolved cases divided by
 all assignments in the same selection. A missing pass rate can thus correspond

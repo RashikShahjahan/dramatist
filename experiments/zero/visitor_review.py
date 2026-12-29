@@ -204,7 +204,7 @@ class Queue:
         self.state = root / "blind-state"
         self.spec = spec = load(root / "plan.json")
         size = spec.get("review_size", "275m")
-        require(size in audit.SIZES and size in spec["targets"], "Unknown review checkpoint")
+        self.backend = audit.review_backend(spec, size)
         self.source = root / size
         require(
             spec["protocol"] == audit.registry.VERSION
@@ -269,7 +269,7 @@ class Queue:
                 ids[kind] = ident
             self.chats[key] = {"chat": digest(path), **ids}
         if self.chats:
-            check(self.source / "backend.json", {"backend": "local"})
+            check(self.source / "backend.json", self.backend)
 
     def mount(self, path, *, create):
         # The coordinator-only manifest is committed first. Interrupted batch

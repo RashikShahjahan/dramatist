@@ -14,27 +14,24 @@ dramatist playground
 ```
 
 Open [Zero Playground](http://127.0.0.1:8766). The Python server binds to loopback
-and serves the built site and streaming API. It scans `runs/zero-*/` recursively
-for Olmicro exports containing `config.json`, `tokenizer.json` and
-`model.safetensors`, plus locally cached Olmicro bases. It skips archived
-runs without weights. Restart to rescan. Use `--runs DIR` for another runs root
-or repeat `--checkpoint DIR` to add individual exports. Local weights load on
-first use. Allow extra time for the first message.
+and serves the built site and streaming API. New chats start with the three
+epoch-three Zero SFTs from `runs/zero-three-size-lora/{275m,450m,810m}/epoch-3`.
+Local SFTs load on first use. See [Serving Zero](zero-serving.md) for downloads
+and private Modal deployment. For custom local SFTs use `--runs DIR` or
+`--checkpoint DIR`. These override the standard lineup.
 
-Choose **Models** for one to three variants. Send the same prompt to all, or use
-A, B or C to address one. Each model receives only its own prior turns. Changing
-the lineup starts a fresh conversation. **History** stays in this browser.
+Open **Models** to add original Zero 8B, compare any size against it or show
+all four. Original Zero uses the private BF16 Modal deployment and incurs GPU
+charges when addressed. Install the Modal extra for that option. Send the
+same prompt to all or address A, B, C or D. Each model receives only its own
+prior turns. Changing the lineup starts a fresh conversation. **History** stays in this browser.
 Use **Parameters** to set temperature, presence penalty, reply length and
 an optional fixed seed. Regenerate uses the current settings and the last
 prompt's original recipients. Export JSON includes the model IDs, settings
 and replies. Timings include model loading and network latency.
 
-### Compare step 190 with epoch 3
-
-Run `dramatist playground --modal` to open with all three step-190 RL
-checkpoints. Under **Models**, choose a size pair and apply the selection to
-compare its SFT and RL replies. [Serving Zero](zero-serving.md) describes the
-private worker and the separate historical local catalog.
+Use `dramatist playground --modal` to run the SFTs on the private Modal
+worker as well. Saved chats with retired models remain stored in the browser.
 
 ### Connect an OpenAI-compatible server
 
@@ -55,7 +52,7 @@ presence penalty and max tokens. A seed is sent only when specified.
 Selecting an API model sends its prompts and conversation context to that
 server and may incur charges. Local MLX inference stays on the Mac.
 
-## Chat with Base, SFT and RL
+## Legacy local comparison command
 
 From the repository root, run `dramatist chat` and open
 [the comparison UI](http://127.0.0.1:8765). Inference runs locally on Metal.

@@ -4,6 +4,8 @@ from dramatist.chat.zero import Export
 from experiments.zero import config
 
 APP = "dramatist-zero-step190"
+ORIGINAL_APP = "dramatist-zero-original-bf16"
+ORIGINAL_ID = "movingcastles/zero"
 VOLUME = "dramatist-sft"
 WEIGHTS = {
     "275m": "80eabc41b8a7cbc6604ddb32f5dabe4dba5747b88ac28351fa03c4e18692252f",

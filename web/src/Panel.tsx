@@ -26,7 +26,7 @@ export function Panel({model, index, turns, single, busy, visible, focused, togg
   const own = turns.filter(t => t.replies[model.id])
   const empty = !own.length
   useEffect(() => {
-    if (canvas.current) draw(canvas.current, ['sft','rl','base'][index])
+    if (canvas.current) draw(canvas.current, ['sft','rl','base','original'][index])
   }, [empty, index])
   useEffect(() => { pinned.current = true }, [own.length, visible, focused])
   useEffect(() => {
@@ -36,7 +36,7 @@ export function Panel({model, index, turns, single, busy, visible, focused, togg
   return <article className={`tone${index} ${visible ? 'active' : ''}`} hidden={focused && !visible}>
     <div className="panel-head">
       <button className="identity" disabled={busy} onClick={pick} title={model.label}>
-        <b>{'ABC'[index]}</b>
+        <b>{'ABCD'[index]}</b>
         <div><strong><span>{title(model)}</span><ChevronDown/></strong><small>{detail(model)}</small></div>
       </button>
       <em>{backend(model)}</em>
@@ -46,7 +46,7 @@ export function Panel({model, index, turns, single, busy, visible, focused, togg
     </div>
     {empty ? <div className="empty">
       <canvas aria-hidden="true" ref={canvas}/>
-      <span>{{sft:'Supervised fine-tuning',rl:'Reinforcement learning',base:'Pretrained model',api:'OpenAI-compatible server'}[model.stage]}</span>
+      <span>{{original:'Moving Castles · 8B',sft:'Supervised fine-tuning',rl:'Reinforcement learning',base:'Pretrained model',api:'OpenAI-compatible server'}[model.stage]}</span>
     </div> :
       <div className="messages" ref={log} onScroll={e => {
         const el = e.currentTarget
@@ -56,7 +56,7 @@ export function Panel({model, index, turns, single, busy, visible, focused, togg
           const reply = turn.replies[model.id]
           const error = reply.finish === 'error'
           return <section key={i}>
-            {turn.target !== 'all' && !single && <small className="direct">To {'ABC'[index]} only</small>}
+            {turn.target !== 'all' && !single && <small className="direct">To {'ABCD'[index]} only</small>}
             <div className="question">{turn.prompt}</div>
             <div className="author"><i/>{title(model)}</div>
             <div className={error ? 'error' : reply.finish ? '' : 'pending'}>

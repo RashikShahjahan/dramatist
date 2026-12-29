@@ -162,7 +162,9 @@ def usable(text):
     )
 
 
-def conversation(folder, key, row, prompt, limit, respond, *, target_name=TARGET):
+def conversation(
+    folder, key, row, prompt, limit, respond, *, target_name=TARGET, make_request=target_request
+):
     journal = folder / "sessions" / key
     journal.mkdir(parents=True, exist_ok=True)
     turns = []
@@ -177,7 +179,7 @@ def conversation(folder, key, row, prompt, limit, respond, *, target_name=TARGET
             or message["text_sha256"] != audit.fingerprint(line)
         ):
             raise ValueError("Invalid visitor journal")
-        request = target_request(target_name, turns, line)
+        request = make_request(target_name, turns, line)
         saved = journal / f"{n:02}.reply.json"
         turn = read_json(saved) if saved.exists() else respond(request)
         if (

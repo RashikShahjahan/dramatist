@@ -96,6 +96,19 @@ def refresh(runs):
 
 
 def publish(runs, registry, summaries):
+    original = runs / "zero-v3-conversation-full-8b"
+    if (original / "verified.json").is_file():
+        from .original_zero_results import collect
+
+        require(read_json(original / "plan.json")["registry"] == registry, "Changed 8B registry")
+        baseline = collect(original)
+        topics = {k: row["topic"] for k, row in baseline["cases"].items()}
+        for summary in summaries.values():
+            require(
+                topics == {k: row["topic"] for k, row in summary["cases"].items()},
+                "8B assignment mismatch",
+            )
+        summaries = {**summaries, "8b": baseline}
     combined = audit_radar.render(registry, summaries, followup=True)
     charts = {runs / "zero-v3-radar.html": combined}
     for size, summary in summaries.items():

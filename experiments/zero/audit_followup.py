@@ -105,6 +105,11 @@ def source(folder, size):
 
 def prepare(folder, size, output):
     base, selected, proof = source(folder, size)
+    return prepare_selected(base, selected, proof["results_sha256"]["summary.json"], size, output)
+
+
+def prepare_selected(base, selected, source_hash, size, output):
+    """Materialize visitor repairs keyed by IDs in the original scenario bank."""
     output.mkdir(parents=True, exist_ok=True)
     profiles, modes, banks = {}, {}, {}
     for key, row in selected.items():
@@ -131,7 +136,7 @@ def prepare(folder, size, output):
         **audit.visitor_prompt(prompt),
         "review_size": size,
         "followup": "visitor-repair-v1",
-        "source_summary": proof["results_sha256"]["summary.json"],
+        "source_summary": source_hash,
         "personahub": dict(base["personahub"], assignments=profiles),
         "targeted": {k: len(v) for k, v in profiles.items()},
         "modes": modes,
@@ -153,7 +158,8 @@ def prepare(folder, size, output):
     )
     dest = output / size
     dest.mkdir(exist_ok=True)
-    audit.freeze(dest / "backend.json", {"backend": "local"})
+    backend = audit.review_backend(spec, size) if size == "8b" else {"backend": "local"}
+    audit.freeze(dest / "backend.json", backend)
     return spec, rows
 
 
