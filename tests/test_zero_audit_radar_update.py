@@ -1,10 +1,12 @@
 """Offline checks for the combined Zero radar."""
 
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from experiments.zero import audit_radar
-from experiments.zero.audit_radar_update import merge
+from experiments.zero.audit_radar_update import matched_counts, merge, publish
 
 
 class CombinedRadarTests(unittest.TestCase):
@@ -74,6 +76,58 @@ class CombinedRadarTests(unittest.TestCase):
         stats["updating"]["flagged"] = 2
         with self.assertRaisesRegex(ValueError, "Inconsistent factual flags"):
             audit_radar.render(traits, {"810m": summary}, followup=True)
+
+    def test_published_charts_share_cases_even_when_model_coverage_is_equal(self):
+        traits = {key: {"family": "cognitive"} for key in ("curiosity", "updating")}
+        passed = {"topic": "curiosity", "verdict": "passed", "claims": 0}
+        failed = dict(passed, verdict="failed", claims=2)
+        unclear = dict(passed, verdict="inconclusive", claims=3)
+        summaries = {
+            "275m": {"cases": {"1": passed, "2": failed, "3": unclear}},
+            "810m": {"cases": {"1": failed, "2": unclear, "3": passed}},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp)
+            charts = [runs / "zero-v3-radar.html"]
+            for size, summary in summaries.items():
+                summary["cases"]["3"] = dict(summary["cases"]["3"], topic="updating")
+                summary["fact_checks"] = {}
+                root = runs / f"zero-v3-conversation-full-{size}" / size
+                root.mkdir(parents=True)
+                charts.append(root / "radar.html")
+            publish(runs, traits, summaries)
+            self.assertEqual(json.loads((runs / "zero-v3-radar.json").read_text()), summaries)
+            for path in charts:
+                data = json.loads(path.read_text().split("hasFlags} = ")[1].split(";\n")[0])
+                self.assertEqual(
+                    data["matched"],
+                    {"models": 2, "total": 3, "included": 1, "scheduled": 2, "traits": 1},
+                )
+                self.assertNotIn("updating", data["groups"]["cognitive"]["General"])
+                for size, result in data["results"].items():
+                    self.assertEqual(result["curiosity"], result["cognitive"])
+                    failure = int(size == "810M")
+                    self.assertEqual(
+                        result["cognitive"],
+                        {
+                            "valid": 1,
+                            "reviewed": 1,
+                            "passed": 1 - failure,
+                            "flagged": failure,
+                            "claims": 2 * failure,
+                        },
+                    )
+
+    def test_matching_rejects_changed_assignments_and_empty_intersections(self):
+        row = {"topic": "curiosity", "verdict": "passed"}
+        for cases in [
+            {"2": row},
+            {"1": dict(row, topic="updating")},
+            {"1": dict(row, verdict="unknown")},
+            {"1": dict(row, verdict="inconclusive")},
+        ]:
+            with self.subTest(cases=cases), self.assertRaises(ValueError):
+                matched_counts({"275m": {"cases": {"1": row}}, "810m": {"cases": cases}})
 
     def test_mismatched_inputs_are_rejected(self):
         for retries, graded in [

@@ -266,9 +266,9 @@ def report(runs, output, manifest, final, packets, mapping):
     lines += [
         "",
         (
-            "The radar uses only the 258 behavioral assignments per checkpoint and their "
-            "existing primary verdicts. The full evidence list also includes the retired "
-            "fact questions. Compare the behavioral rows for the new scope."
+            "The radar includes only behavioral assignments with a pass or fail for every "
+            "model. The behavioral rows above cover all 258 assignments per checkpoint. "
+            "The full evidence list also includes the retired fact questions."
         ),
         "",
         *audit_facts.evidence(records, facts, output),

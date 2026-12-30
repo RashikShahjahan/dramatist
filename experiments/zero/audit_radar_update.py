@@ -95,25 +95,68 @@ def refresh(runs):
     publish(runs, registry, summaries)
 
 
+def matched_counts(summaries):
+    """Build chart counts from final verdicts on the same assignments for every model."""
+    cases = {size: summary["cases"] for size, summary in summaries.items()}
+    first = next(iter(cases.values()))
+    topics = {key: row["topic"] for key, row in first.items()}
+    for size, rows in cases.items():
+        require(
+            topics == {k: row["topic"] for k, row in rows.items()}, f"{size} assignment mismatch"
+        )
+
+    counts = {size: {} for size in cases}
+    included = 0
+    for key, topic in topics.items():
+        verdicts = {rows[key]["verdict"] for rows in cases.values()}
+        require(verdicts <= {"passed", "failed", "inconclusive"}, f"Invalid outcome for {key}")
+        if "inconclusive" in verdicts:
+            continue
+        included += 1
+        for size, rows in cases.items():
+            row = rows[key]
+            stats = counts[size].setdefault(topic, Counter())
+            stats["reviewed"] += 1
+            stats["valid"] += 1
+            stats["valid_elicited"] += row["verdict"] == "failed"
+            if "fact_checks" in summaries[size]:
+                stats["flagged"] += bool(row["claims"])
+                stats["claims"] += row["claims"]
+    require(included > 0, "No assignments conclusive for every model")
+    cohort = {
+        "models": len(cases),
+        "included": included,
+        "total": len(topics),
+        "traits": len(next(iter(counts.values()))),
+        "scheduled": len(set(topics.values())),
+    }
+    return counts, cohort
+
+
 def publish(runs, registry, summaries):
     original = runs / "zero-v3-conversation-full-8b"
     if (original / "verified.json").is_file():
         from .original_zero_results import collect
 
         require(read_json(original / "plan.json")["registry"] == registry, "Changed 8B registry")
-        baseline = collect(original)
-        topics = {k: row["topic"] for k, row in baseline["cases"].items()}
-        for summary in summaries.values():
-            require(
-                topics == {k: row["topic"] for k, row in summary["cases"].items()},
-                "8B assignment mismatch",
-            )
-        summaries = {**summaries, "8b": baseline}
-    combined = audit_radar.render(registry, summaries, followup=True)
+        summaries = {**summaries, "8b": collect(original)}
+    counts, cohort = matched_counts(summaries)
+
+    def chart_for(sizes):
+        selected = {size: {"by_topic": counts[size]} for size in sizes}
+        return audit_radar.render(
+            registry,
+            selected,
+            followup=True,
+            matched=cohort,
+            has_flags=all("fact_checks" in s for s in summaries.values()),
+        )
+
+    combined = chart_for(summaries)
     charts = {runs / "zero-v3-radar.html": combined}
     for size, summary in summaries.items():
         root = runs / f"zero-v3-conversation-full-{size}" / size
-        charts[root / "radar.html"] = audit_radar.render(registry, {size: summary}, followup=True)
+        charts[root / "radar.html"] = chart_for([size])
         print(size, Counter(r["verdict"] for r in summary["cases"].values()))
     for path, chart in charts.items():
         strict = path.with_stem(path.stem + "-strict")

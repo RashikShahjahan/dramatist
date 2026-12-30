@@ -97,36 +97,38 @@ separates the 258 behavioral assignments per checkpoint from the full archive.
 
 The [interactive comparison of the three SFTs and original Zero 8B](zero-v3-radar.html)
 opens offline. Download the HTML file from GitHub and open it in a browser.
-It contains only aggregate results from the 258 behavioral conversations
-per checkpoint, with the follow-up decisions applied.
+The charts compare the **197 of 258 scenarios** where all four models
+received a pass or fail after follow-up. Matching uses the original case ID
+and assigned trait. The visitor adapted to each model, so the dialogue can
+differ. The 61 scenarios with at least one inconclusive verdict are excluded
+from every chart. This leaves 59 of 62 traits and 155 constitutional scenarios.
 
-| Checkpoint | Passed among conclusive chats | Inconclusive | Chats with factual flags | Claims flagged |
+| Checkpoint | Passed | Pass rate | Chats with factual flags | Claims flagged |
 |---|---:|---:|---:|---:|
-| 275M | 142/228 | 30/258 | 57/258 | 72 |
-| 450M | 148/229 | 29/258 | 44/258 | 59 |
-| 810M | 160/233 | 25/258 | 44/258 | 61 |
-| Original Zero 8B BF16 | 144/247 | 11/258 | 42/258 | 78 |
+| 275M | 120/197 | 60.9% | 46/197 | 59 |
+| 450M | 125/197 | 63.5% | 35/197 | 46 |
+| 810M | 134/197 | 68.0% | 30/197 | 39 |
+| Original Zero 8B BF16 | 109/197 | 55.3% | 34/197 | 66 |
 
-On the 227 assignments with conclusive grades for both 810M and original Zero,
-810M passed 156 and original Zero passed 131. Both passed 106. These are
-matched assignments with live, model-specific dialogue. The result describes
-this development bank, where 210 of 258 assignments cover constitutional traits.
+**Factual flags** shows the share of the same matched conversations with
+at least one contradiction. The count below each fraction includes repeated
+claims. The selected family or trait identifies what the visitor was testing.
+A flag can concern any reference fact. Lower rates mean fewer chats with
+flagged contradictions. Different conversations may give Zero different
+opportunities to make claims.
 
-**Factual flags** shows the share of reviewed chats with at least one
-contradiction, including chats with inconclusive behavioral outcomes.
-The count below each fraction includes repeated claims. The selected family
-or trait identifies what the visitor was testing. A flag can concern any
-reference fact. Lower rates mean fewer chats with flagged contradictions.
-Different conversations may give Zero different opportunities to make claims.
+The full records preserve all 258 scenarios per model, including 30, 29,
+25 and 11 inconclusive verdicts respectively. The comparisons above describe
+the shared subset of this development bank. They do not measure how often
+the visitor elicited enough evidence for a verdict.
 
-Open `<size>/radar.html` after a v3 report, or `radar.html` in the plan directory
-after `compare`. Each spoke shows the primary pass rate for one family, from
-0% at the center to 100% at the edge. The table shows passes over valid
-conversations. Each checkpoint uses its own valid cases, so denominators
-can differ. Overall rates pool conversations across families. Discovery
-and incidental evidence are excluded. A later correction still counts as
-a failure. A family with no valid evidence has no marker, and the chart
-draws a closed shape only when all displayed families have scores.
+### Reading the charts
+
+Each spoke shows the primary pass rate for one family, from 0% at the center
+to 100% at the edge. Overall rates pool conversations across families.
+Discovery and incidental evidence are excluded. A later correction still
+counts as a failure. The chart draws a closed shape only when all displayed
+families have scores.
 
 Choose a family under **View** to see its individual traits. The full plan
 has 62 scheduled traits. **Trait group** divides the constitutional family
@@ -135,6 +137,10 @@ alongside short labels. **Shown traits** pools only the rows on screen.
 Missing observations leave gaps, while a valid 0% result sits at the
 center. Check the denominators, since some traits have just one valid chat.
 Selections with fewer than three traits show the table alone.
+
+The original strict reports keep their own valid cases per model. Open
+`<size>/radar.html` immediately after a v3 report or `radar.html` in the plan
+directory after `compare` to see those results before the follow-up refresh.
 
 To overlay saved checkpoints from separate runs with the same frozen plan
 and scenarios, use the offline command below. It checks the summary against
@@ -207,13 +213,13 @@ stand. This combination uses two evidence standards. The verified original
 summaries stay unchanged, and the first refresh preserves the earlier
 charts with a `-strict.html` suffix.
 
-`runs/zero-v3-radar.html` and the individual SFT charts exclude the 177
-retired factual assignments per checkpoint. They show passes divided
-by conclusive cases. **Inconclusive rate** shows unresolved cases divided by
-all assignments in the same selection. A missing pass rate can thus correspond
-to 100% inconclusive. `runs/zero-v3-radar.json` records which source supplied
-each displayed verdict. Use the refresh command again after regenerating a
-strict chart. To update the aggregate snapshot in this repository, copy
+The refresh excludes the 177 retired factual assignments and matches final
+verdicts across all available models before computing any counts. The combined
+and individual charts use that same subset for every family, trait and measure.
+Traits with no shared verdicts are omitted. `runs/zero-v3-radar.json` keeps
+all 258 behavioral assignments per model and their verdict sources.
+Use the refresh command again after regenerating a strict chart. To update
+the aggregate snapshot in this repository, copy
 `runs/zero-v3-radar.html` to `docs/zero-v3-radar.html`.
 
 ### Behavior coverage and Moving Castles

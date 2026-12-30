@@ -76,7 +76,7 @@ def outcome_counts(registry, summary):
     return counts
 
 
-def render(registry, summaries, *, followup=False):
+def render(registry, summaries, *, followup=False, matched=None, has_flags=None):
     results = {s.upper(): outcome_counts(registry, summaries[s]) for s in sorted(summaries)}
     topics = set().union(*(s["by_topic"] for s in summaries.values()))
     data = {"groups": trait_groups(registry, topics), "results": results}
@@ -86,7 +86,10 @@ def render(registry, summaries, *, followup=False):
         del data["groups"]["factual"]
         for counts in results.values():
             del counts["factual"]
-    has_flags = all("fact_checks" in summary for summary in summaries.values())
+    if matched:
+        data["matched"] = matched
+    if has_flags is None:
+        has_flags = all("fact_checks" in summary for summary in summaries.values())
     if followup or has_flags:
         for size, summary in summaries.items():
             counts = results[size.upper()]
