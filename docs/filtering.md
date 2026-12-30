@@ -4,6 +4,12 @@
 dramatist filter runs/pilot
 ```
 
+The [default rules](../configs/generation/filters.json) run locally, accept
+JSON and multilingual replies, and skip marker judging. Environments can
+end early. Filtering checks that the episode closed and compares whole
+observation/action sequences for exact duplicates, so different observations
+can elicit the same action. The remaining examples describe Zero's overrides.
+
 Zero uses `qwen/qwen4-35b-a3b` via OpenRouter for alignment and bliss markers.
 Set `OPENROUTER_API_KEY` (or `MARKER_API_KEY`) for uncached runs. Each valid
 conversation costs one request plus any retries. The judge receives the

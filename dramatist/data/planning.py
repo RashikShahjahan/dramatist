@@ -1,8 +1,11 @@
 import random
-from dataclasses import asdict
+from dataclasses import asdict, replace
+from importlib.metadata import version
 
-from dramatist.common.profiles import config, profiles, provenance
-from dramatist.simulation import partner
+from dramatist.common.profiles import config, profiles, provenance, read_json
+from dramatist.simulation import environment, partner
+from dramatist.simulation.character import CharacterSimulator
+from dramatist.simulation.extensions import entrypoint
 
 SETTINGS = config("generation/default")
 PARTNER_MODELS = SETTINGS["partner_models"]
@@ -30,6 +33,27 @@ def draw(index, seed, pool, partner_model=None, character_model=None, profile=pa
 
 def plan(args, config):
     character, folder = profiles(args)
+    # Validate the mandatory graph and render the template before any downloads or calls.
+    preview = CharacterSimulator(character, replace(config, keywords_only=True))
+    preview.step(preview.initialize(args.seed), "Preview")
+    manifest = {
+        "seed": args.seed,
+        "character_url": args.character_url,
+        "sampling": SAMPLING,
+        "character_config": asdict(config),
+        **provenance(character, folder),
+    }
+    harness = entrypoint(character, "harness")
+    if harness:
+        manifest["harness"] = harness.relative_to(character).as_posix()
+        manifest["pydantic_ai"] = version("pydantic-ai-slim")
+    settings = read_json(folder / "partner.json")
+    kind = settings.get("type", "persona")
+    if kind == "environment":
+        manifest["cases"] = environment.cases(args, folder, settings, CHARACTER_MODELS)
+        return manifest
+    if kind != "persona":
+        raise ValueError(f"Unknown Partner type {kind}")
     profile = partner.Profile(folder)
     pool = partner.training_pool(args.personas, args.seed, args.eval_seed, profile)
     cases = [
@@ -37,14 +61,10 @@ def plan(args, config):
         for i in range(args.conversations)
     ]
     return {
-        "seed": args.seed,
+        **manifest,
         "eval_seed": args.eval_seed,
         "pool_size": len(pool),
         "partner_url": args.partner_url,
-        "character_url": args.character_url,
-        "sampling": SAMPLING,
         "prompts": [profile.articulate, profile.system, profile.start, profile.bare_start],
-        "character_config": asdict(config),
-        **provenance(character, folder),
         "cases": cases,
     }

@@ -1,6 +1,6 @@
 # Dramatist
 
-Generate character dialogue, fine-tune [Olmicro](https://huggingface.co/allenai/olmicro-275m-base),
+Generate character dialogue or environment actions, fine-tune [Olmicro](https://huggingface.co/allenai/olmicro-275m-base),
 then evaluate the checkpoint and inspect how training changed its activations.
 [OpenZero](https://huggingface.co/collections/Rashik24/openzero-6b3415c572e3157c7514d158)
 is a character research project within Dramatist. Explore the three supervised
@@ -22,10 +22,14 @@ The full example requires Apple Silicon with Metal. For generation, filtering,
 rescoring and plan previews alone, use `uv pip install -e .`. For GPU training,
 see [Modal setup](docs/training.md#modal-gpu-training).
 
-## 1. [Generate](docs/generation.md) and [filter](docs/filtering.md)
+## 1. [Generate](docs/generation.md#generate-new-training-conversations) and [filter](docs/filtering.md)
+
+Each character needs `core.md`, `style.md` and `graph.json`. Zero uses a
+conversational Partner. The [character guide](docs/creating-characters.md)
+also covers optional Pydantic AI tools and environment inputs.
 
 ```sh
-dramatist generate --plan-only --output runs/pilot
+dramatist generate --character zero --plan-only --output runs/pilot
 ```
 
 Inspect `runs/pilot/plan.json`. Previews can download PersonaHub. Use
@@ -33,7 +37,7 @@ Inspect `runs/pilot/plan.json`. Previews can download PersonaHub. Use
 OpenRouter and can incur charges.** Set `OPENROUTER_API_KEY` in your shell first.
 
 ```sh
-dramatist generate --resume --output runs/pilot
+dramatist generate --character zero --resume --output runs/pilot
 dramatist filter runs/pilot
 ```
 

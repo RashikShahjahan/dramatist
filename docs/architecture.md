@@ -7,8 +7,8 @@ Start with the command's file in [dramatist/cli](../dramatist/cli). For example,
 
 | Package under `dramatist/` | Responsibility |
 | --- | --- |
-| `simulation` | Graph walks, mood, embeddings and partner prompts |
-| `data` | Plan and generate conversations, export, filter and review them |
+| `simulation` | Graph walks, mood, embeddings, Pydantic AI agents and persona or environment Partners |
+| `data` | Plan, generate, checkpoint, export, filter and review episodes |
 | `models/olmicro` | MLX model, DeltaNet and batched inference |
 | `training` | Pack conversations, train on MLX or CUDA and export checkpoints |
 | `rl` | Harvest development prompts, sample and score replies, update LoRA with GRPO |
@@ -29,7 +29,7 @@ They depend on archived runs. The [introductory example](../README.md) works
 with newly generated data.
 
 New generation and evaluation plans include both profile identifiers and
-SHA-256 hashes of their Markdown and JSON inputs. Resume checks the saved
+SHA-256 hashes of their Markdown, JSON and Python inputs. Resume checks the saved
 plan before contacting a model. Older plans use the default profiles and
 the fields recorded by the previous scripts. Filtering replays the character
 recorded in the plan and verifies the recorded character hashes.

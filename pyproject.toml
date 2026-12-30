@@ -11,6 +11,7 @@ dependencies = [
     "huggingface-hub==2.7.0",
     "tokenizers==0.23.3",
     "httpx2==2.18.1",
+    "pydantic-ai-slim[openai]==2.85.0",
     "numpy==2.5.5",
     "onnxruntime==1.32.0",
     "regex==2026.12.10",
@@ -31,8 +32,8 @@ dramatist = "dramatist.cli:main"
 include = ["dramatist*", "characters", "partners", "configs", "experiments.zero"]
 
 [tool.setuptools.package-data]
-"characters" = ["**/*.md", "**/*.json"]
-"partners" = ["**/*.md", "**/*.json"]
+"characters" = ["**/*.md", "**/*.json", "**/*.py"]
+"partners" = ["**/*.md", "**/*.json", "**/*.py"]
 "configs" = ["**/*.md", "**/*.json"]
 "experiments.zero" = ["rl/*.json", "rl/*.md", "audit_radar.html", "original_snapshot.json"]
 "dramatist.chat" = ["*.html", "*.css", "*.js", "dist/*.html", "dist/assets/*"]

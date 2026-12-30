@@ -1,4 +1,4 @@
-"""Filter a generation run. Uncached character replies go to OpenRouter for paid marker checks."""
+"""Filter episodes locally. Profiles with a marker model also use paid OpenRouter checks."""
 
 import argparse
 from pathlib import Path

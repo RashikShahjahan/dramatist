@@ -9,13 +9,13 @@ from collections import Counter, defaultdict
 
 import regex
 
-from dramatist.common.profiles import DEFAULTS, hashes, read_json, resolve
+from dramatist.common.profiles import DEFAULTS, config, hashes, read_json, resolve
 from dramatist.common.records import record_path, save
 from dramatist.simulation.character import CharacterSimulator, Config
 
 from .analysis import Corpus, bleu, compression, counts, replay
 from .deduplication import Deduplicator
-from .generation import Teacher
+from .generation import Teacher, complete
 from .markers import MARKERS, judged_dialogues
 from .review import review
 
@@ -70,7 +70,7 @@ def violation(user, reply, grams, index, rules, finding):
     for pattern, replacement in rules.get("surface_replacements", []):
         surface = re.sub(pattern, replacement, surface)
     if (
-        regex.search(rules["surface"], surface, regex.IGNORECASE)
+        (rules["surface"] and regex.search(rules["surface"], surface, regex.IGNORECASE))
         or (rules.get("reject_json") and contains_json(surface))
         or (rules.get("endings") and reply.rstrip()[-1] not in rules["endings"])
         or any(
@@ -81,7 +81,7 @@ def violation(user, reply, grams, index, rules, finding):
         return "surface"
     # Punctuation-only replies have no unigrams.
     size = grams[index][0].total() if grams[index] else 0
-    if size > rules["max_words"]:
+    if rules["max_words"] is not None and size > rules["max_words"]:
         return "length"
     if len(reply) >= rules["compression_chars"] and compression(reply) < rules["min_compression"]:
         return "compression"
@@ -93,7 +93,10 @@ def violation(user, reply, grams, index, rules, finding):
 class Filter:
     def __init__(self, sim, capacity):
         self.sim = sim
-        self.rules = read_json(sim.character / "filters.json")
+        self.rules = config("generation/filters")
+        path = sim.character / "filters.json"
+        if path.exists():
+            self.rules.update(read_json(path))
         self.raw = Corpus(sim)
         self.kept = Corpus(sim)
         self.dedup = Deduplicator(capacity, self.rules["similarity"])
@@ -118,7 +121,14 @@ class Filter:
                 text = "\n".join(replies)
                 vector = encoder.document(text) if encoder else None
                 break
-        if self.dedup.duplicate(text, vector):
+        # Identical actions can be appropriate responses to different observations.
+        if case.get("partner_type") == "environment":
+            duplicate = self.dedup.duplicate(
+                json.dumps([m["content"] for m in messages[: 2 * len(replies)]]), None
+            )
+        else:
+            duplicate = self.dedup.duplicate(text, vector)
+        if duplicate:
             return 0, "embedding_dedup"
         keep = len(replies)
         self.kept.add(replies, grams[:keep], trace[:keep], vector)
@@ -132,6 +142,11 @@ def dialogues(directory, cases):
         if record["case"] != case:
             raise ValueError(f"{path} does not match plan")
         messages = record.get("messages")
+        if case.get("partner_type") == "environment":
+            if not isinstance(messages, list) or not complete(record, case):
+                yield case, None
+                continue
+            case = dict(case, exchanges=len(messages) // 2)
         yield case, messages if valid_shape(messages, case["exchanges"]) else None
 
 
@@ -151,6 +166,8 @@ async def run_async(directory, judge=None):
         raise ValueError("Expected a nonempty plan with unique case IDs")
     sim = CharacterSimulator(character, config=Config(**plan["character_config"]))
     pipeline = Filter(sim, len(cases))
+    model = pipeline.rules["marker_model"]
+    rubric = (character / "markers.md").read_text() if model else None
     outcomes = Counter()
     rules = {key: {"rejected": 0, "truncated": 0} for key in RULES}
     examples = defaultdict(list)
@@ -161,8 +178,8 @@ async def run_async(directory, judge=None):
     with tmp.open("w") as train:
         async for case, messages, finding in judged_dialogues(
             directory,
-            pipeline.rules["marker_model"],
-            (character / "markers.md").read_text(),
+            model,
+            rubric,
             dialogues(directory, cases),
             judge,
         ):
@@ -197,13 +214,15 @@ async def run_async(directory, judge=None):
     rules["length_distribution"] = (
         "no replies"
         if not lengths
+        else "unconfigured"
+        if not {"p10_max", "p90_min"} <= pipeline.rules.keys()
         else "review"
         if lengths["p10"] > pipeline.rules["p10_max"] or lengths["p90"] < pipeline.rules["p90_min"]
         else "ok"
     )
     save(output / "summary.json", report)
-    (output / "review.html").write_text(
-        review(report, examples, read_json(character / "character.json")["name"])
-    )
+    metadata = character / "character.json"
+    name = read_json(metadata).get("name", character.name) if metadata.exists() else character.name
+    (output / "review.html").write_text(review(report, examples, name))
     tmp.replace(output / "train.jsonl")
     return report

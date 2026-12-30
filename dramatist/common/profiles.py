@@ -45,7 +45,7 @@ def hashes(folder):
     return {
         path.relative_to(folder).as_posix(): digest(path)
         for path in sorted(folder.rglob("*"))
-        if path.suffix in {".json", ".md"} and path.name != "README.md"
+        if path.suffix in {".json", ".md", ".py"} and path.name != "README.md"
     }
 
 

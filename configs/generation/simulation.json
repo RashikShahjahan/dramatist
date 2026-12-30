@@ -1,0 +1,7 @@
+{
+  "settings": {},
+  "lengths": [[1, 5], [6, 20], [25, 50], [60, 120], [150, 300]],
+  "weights": [30, 30, 20, 10, 10],
+  "mood": ["irritated", "even tempered", "content"],
+  "energy": ["quiet", "alert", "restless"]
+}

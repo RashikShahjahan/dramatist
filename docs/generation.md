@@ -158,6 +158,10 @@ continues to use its fixed system prompt.
 
 ## Generate new training conversations
 
+For three-file profiles, Pydantic AI tools and environments, see
+[Create a character](creating-characters.md). This section covers Zero and
+the default persona Partner.
+
 If you already created `runs/pilot` in the [quickstart](../README.md), skip
 to inspecting the plan. Otherwise, preview the partner's motivation and both
 teacher models for one conversation. This uses the pinned PersonaHub file

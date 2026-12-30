@@ -60,6 +60,10 @@ async def classify(model, rubric, messages, path, endpoint):
 
 
 async def judged_dialogues(directory, model, rubric, dialogues, judge=None):
+    if not model:
+        for case, messages in dialogues:
+            yield case, messages, None
+        return
     cache = directory / "filtered" / "markers"
     cache.mkdir(parents=True, exist_ok=True)
     async with httpx.AsyncClient(timeout=120) as client:

@@ -9,7 +9,7 @@ VERIFY_HELP = "Compare the MLX port against the PyTorch reference."
 GROUPS = {
     "Data": {
         "simulate": "Inspect a character's state and prompt.",
-        "generate": "Plan or generate conversations with two teachers.",
+        "generate": "Plan or generate episodes with a persona or environment.",
         "filter": "Review conversations and export training data.",
     },
     "Training": {

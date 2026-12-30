@@ -77,3 +77,18 @@ class Partner:
             role = ("assistant", "user")[i % 2]
             messages.append({"role": role, "content": message["content"]})
         return messages
+
+
+class Persona:
+    """Adapt the original two-teacher conversation to the episode loop."""
+
+    def __init__(self, teacher, profile=DEFAULT):
+        self.teacher = teacher
+        self.profile = profile
+
+    async def initialize(self, case):
+        return {"goal": await self.teacher.complete(goal_messages(case, self.profile))}
+
+    async def next_input(self, case, record):
+        speaker = Partner.from_goal(case, record["goal"], self.profile)
+        return await self.teacher.complete(speaker.messages(record["messages"]))

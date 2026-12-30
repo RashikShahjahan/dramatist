@@ -1,0 +1,11 @@
+{
+  "marker_model": null,
+  "surface": null,
+  "alphabet": null,
+  "max_words": null,
+  "compression_chars": 160,
+  "min_compression": 0.25,
+  "bleu_words": 12,
+  "max_bleu": 0.9,
+  "similarity": 0.995
+}

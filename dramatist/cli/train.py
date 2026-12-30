@@ -110,11 +110,14 @@ def parse_args(argv=None, *, modal=False):
             parser.error("--micro-tokens must be at least --max-length")
     elif args.output.exists() and (not args.output.is_dir() or any(args.output.iterdir())):
         parser.error(f"Choose a fresh --output directory. {args.output} is in use.")
-    dataset = read_json(resolve("characters", args.character) / "character.json").get("dataset")
-    if not args.data and not dataset:
+    if args.data:
+        return args, args.data
+    metadata = resolve("characters", args.character) / "character.json"
+    dataset = read_json(metadata).get("dataset") if metadata.exists() else None
+    if not dataset:
         parser.error("Supply --data for this character")
     try:
-        path = args.data or Path(hf_hub_download(dataset, "train.jsonl", repo_type="dataset"))
+        path = Path(hf_hub_download(dataset, "train.jsonl", repo_type="dataset"))
     except GatedRepoError:
         parser.error(
             f"Request access at https://huggingface.co/datasets/{dataset} and run "

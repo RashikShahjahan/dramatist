@@ -10,9 +10,25 @@ from pathlib import Path
 import numpy as np
 
 from dramatist.common.profiles import CHARACTER, read_json
+from dramatist.common.profiles import config as load_config
 
 from .graph import transitions, walk
 from .mood import update_mood
+
+DEFAULT_PROMPT = """{core}
+You feel {mood} and {energy}.
+
+Memories that come to mind. Draw on them only when relevant.
+{associations}
+
+{style}"""
+
+
+def simulation_settings(character):
+    path = character / "simulation.json"
+    defaults = load_config("generation/simulation")
+    return defaults | read_json(path) if path.exists() else defaults
+
 
 STOP_WORDS = {
     "a",
@@ -67,7 +83,11 @@ class Config:
             raise TypeError("Expected a JSON object")
         if keywords_only:
             options["keywords_only"] = True
-        return cls(**(read_json(character / "simulation.json")["settings"] | options))
+        settings = simulation_settings(character)["settings"] | options
+        if "initial_nodes" not in settings:
+            count = len(read_json(character / "graph.json")["nodes"])
+            settings["initial_nodes"] = min(cls.initial_nodes, count)
+        return cls(**settings)
 
     def __post_init__(self):
         ranges = {
@@ -139,7 +159,7 @@ class Turn:
 
 
 def sample_length(rng, arousal, settings=None):
-    settings = settings or read_json(CHARACTER / "simulation.json")
+    settings = settings or simulation_settings(CHARACTER)
     low, high = rng.choices(
         tuple(map(tuple, settings["lengths"])), weights=tuple(settings["weights"])
     )[0]
@@ -159,13 +179,24 @@ def words(text):
 class CharacterSimulator:
     def __init__(self, character=CHARACTER, config=None, encoder=None):
         self.character = character = Path(character)
-        self.settings = read_json(character / "simulation.json")
+        self.settings = simulation_settings(character)
         self.config = config = config or Config.load(character=character)
-        self.template = (character / "prompt.md").read_text().rstrip()
+        prompt = character / "prompt.md"
+        self.template = prompt.read_text().rstrip() if prompt.exists() else DEFAULT_PROMPT
         self.core = (character / "core.md").read_text()
         self.style = (character / "style.md").read_text()
-        graph = json.loads((character / "graph.json").read_text())
+        if not self.core.strip() or not self.style.strip() or not self.template.strip():
+            raise ValueError("Character core, style and prompt must be nonempty")
+        graph = read_json(character / "graph.json")
         nodes = graph["nodes"]
+        if len(nodes) < 2 or any(
+            not isinstance(n.get(k), str) or not n[k].strip()
+            for n in nodes
+            for k in ("id", "label", "description")
+        ):
+            raise ValueError(
+                "graph.json requires at least two nodes with id, label and description"
+            )
         self.ids = [n["id"] for n in nodes]
         self.index = {key: i for i, key in enumerate(self.ids)}
         count = len(nodes)
@@ -174,7 +205,10 @@ class CharacterSimulator:
         self.moods = np.array([[n["valence"], n["arousal"]] for n in nodes], dtype=float)
         if not np.all(np.abs(self.moods) <= 1):
             raise ValueError("Node moods must be in [-1, 1]")
-        self.neighbours, self.transition = transitions(self.index, graph["edges"])
+        try:
+            self.neighbours, self.transition = transitions(self.index, graph["edges"])
+        except KeyError as exc:
+            raise ValueError(f"Invalid graph.json edge or missing field {exc}") from exc
         labels = [n["label"] for n in nodes]
         self.descriptions = [n["description"] for n in nodes]
         self.patterns = [
