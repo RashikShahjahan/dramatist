@@ -2,6 +2,8 @@
 
 import argparse
 import json
+from html import escape
+from math import cos, sin, tau
 from pathlib import Path
 
 from dramatist.common.profiles import read_json
@@ -76,6 +78,83 @@ def outcome_counts(registry, summary):
     return counts
 
 
+def overview(data):
+    """Embed a readable family comparison before any JavaScript runs."""
+    groups, results = data["groups"], data["results"]
+    parts = []
+    matched = data.get("matched")
+    if matched:
+        parts.append(
+            '<div class="cohort">{included} of {total} scenarios received a pass or fail '
+            "for all {models} models. These cover {traits} of {scheduled} traits.</div>".format(
+                **matched
+            )
+        )
+    parts.append('<div id="radar-preview" class="radar-layout"><div class="plot"><div class="key">')
+    styles = {"275M": (1, "none"), "450M": (2, "6 4"), "810M": (3, "2 3"), "8B": (4, "10 3 2 3")}
+    axes = [tau * i / len(groups) for i in range(len(groups))]
+    shapes = []
+    for size, counts in results.items():
+        index, dash = styles.get(size, (1, "none"))
+        stroke = f'stroke="var(--viz-series-{index})" stroke-width="3" stroke-dasharray="{dash}"'
+        label = "Original Zero · 8B BF16" if size == "8B" else escape(size)
+        parts.append(
+            f'<span><svg width="30" height="12"><path d="M0 6H30" {stroke}/></svg>{label}</span>'
+        )
+        # A missing family must never be plotted as a zero.
+        if all(counts[key]["valid"] for key in groups):
+            points = []
+            for key, angle in zip(groups, axes):
+                radius = 155 * counts[key]["passed"] / counts[key]["valid"]
+                points.append(f"{250 + radius * sin(angle):.2f},{200 - radius * cos(angle):.2f}")
+            shapes.append(
+                f'<polygon points="{" ".join(points)}" {stroke} '
+                f'fill="var(--viz-series-{index})" fill-opacity=".12"/>'
+            )
+    parts.append(
+        '</div><svg viewBox="0 0 500 400" role="img" aria-label="Family pass rates, 25% per ring">'
+    )
+    for ring in range(1, 5):
+        parts.append(
+            f'<circle cx="250" cy="200" r="{155 * ring / 4}" fill="none" stroke="var(--border)"/>'
+        )
+    for key, angle in zip(groups, axes):
+        x, y = sin(angle), -cos(angle)
+        parts.append(
+            f'<path d="M250 200l{155 * x:.2f} {155 * y:.2f}" stroke="var(--border)"/>'
+            f'<text x="{250 + 192 * x:.2f}" y="{205 + 180 * y:.2f}" text-anchor="middle" '
+            f'fill="currentColor">{escape(key.capitalize())}</text>'
+        )
+    parts.extend(shapes)
+    caption = "Passes / matched scenarios" if matched else "Passed / valid conversations"
+    parts.append(
+        f'</svg></div><div class="table-wrap"><table><caption>{caption}</caption>'
+        '<thead><tr><th scope="col">Family</th>'
+    )
+    parts.extend(f'<th scope="col">{escape(size)}</th>' for size in results)
+    parts.append("</tr></thead><tbody>")
+    for key in [*groups, None]:
+        if key is None:
+            parts.append("</tbody><tfoot>")
+        label = escape(key.capitalize()) if key else "Overall"
+        parts.append(f'<tr><th scope="row">{label}</th>')
+        for counts in results.values():
+            keys = [key] if key else groups
+            passed = sum(counts[k]["passed"] for k in keys)
+            valid = sum(counts[k]["valid"] for k in keys)
+            score = "—"
+            if valid:
+                # Round positive ties up, matching the interactive table's toFixed(1).
+                tenths = (2000 * passed + valid) // (2 * valid)
+                score = f"{tenths / 10:.1f}%<small>{passed}/{valid}</small>"
+            parts.append(f"<td>{score}</td>")
+        parts.append("</tr>")
+    parts.append(
+        '</tfoot></table><p class="measure-note">Open in a browser with JavaScript enabled for interactive views.</p></div></div>'
+    )
+    return "".join(parts)
+
+
 def render(registry, summaries, *, followup=False, matched=None, has_flags=None):
     results = {s.upper(): outcome_counts(registry, summaries[s]) for s in sorted(summaries)}
     topics = set().union(*(s["by_topic"] for s in summaries.values()))
@@ -115,7 +194,13 @@ def render(registry, summaries, *, followup=False, matched=None, has_flags=None)
                     counts[family]["claims"] += claims
         data.update(followup=followup, hasFlags=has_flags)
     template = Path(__file__).with_name("audit_radar.html").read_text()
-    return template.replace("__RESULTS__", json.dumps(data).replace("<", r"\u003c"))
+    start, rest = template.split("<!-- overview -->")
+    _, end = rest.split("<!-- end overview -->")
+    return (
+        start
+        + overview(data)
+        + end.replace("__RESULTS__", json.dumps(data).replace("<", r"\u003c"))
+    )
 
 
 def from_reports(paths):

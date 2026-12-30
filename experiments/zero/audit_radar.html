@@ -38,7 +38,10 @@
 <main>
 <div id="zero-radar">
   <h2>OpenZero · Petri Bloom pass rates</h2>
-  <div class="cohort" hidden></div>
+  <!-- overview -->
+  <p id="template-link">This is the chart template. <a href="../../docs/zero-v3-radar.html">Open the OpenZero results</a>.</p>
+  <!-- end overview -->
+  <div id="radar-interactive" hidden>
   <div class="viz-row radar-metric" role="group" aria-label="Measure" hidden>
     <button type="button" class="btn" value="pass" aria-pressed="true">Pass rate</button>
     <button type="button" class="btn" value="inconclusive" aria-pressed="false">Inconclusive rate</button>
@@ -68,10 +71,12 @@
     </table>
     </div>
   </div>
+  </div>
 </div>
 <style>
   #zero-radar { container-type: inline-size; font-variant-numeric: tabular-nums }
   #zero-radar .cohort { margin-top: 6px }
+  #radar-preview .plot > svg { max-width: 500px; margin-inline: auto; height: auto }
   #zero-radar .radar-metric { margin-top: 12px }
   #zero-radar .measure-note { margin-top: 10px; color: var(--muted-foreground); font-size: 13px }
   #zero-radar [hidden] { display: none !important }
@@ -105,7 +110,9 @@
 </style>
 <script>
 (() => {
-  const root = document.getElementById('zero-radar');
+  if (document.getElementById('template-link')) return;
+  const root = document.getElementById('radar-interactive');
+  const title = document.querySelector('#zero-radar h2');
   const {groups, results, followup, matched, hasFlags} = __RESULTS__;
   const sizes = Object.keys(results);
   const metrics = root.querySelector('.radar-metric');
@@ -114,17 +121,12 @@
   metrics.hidden = !(showInconclusive || hasFlags);
   metrics.querySelector('[value="flags"]').hidden = !hasFlags;
   if (!showInconclusive) metrics.querySelector('[value="inconclusive"]').remove();
-  if (matched) {
-    const cohort = root.querySelector('.cohort');
-    cohort.hidden = false;
-    cohort.textContent = `${matched.included} of ${matched.total} scenarios received a pass or fail for all ${matched.models} models. These cover ${matched.traits} of ${matched.scheduled} traits.`;
-  }
   let metric = 'pass';
   if (followup) {
-    root.querySelector('h2').textContent = 'OpenZero · Petri Bloom after follow-up';
+    title.textContent = 'OpenZero · Petri Bloom after follow-up';
   }
   if (!groups.factual) {
-    root.querySelector('h2').textContent = 'OpenZero · Petri Bloom behavioral results';
+    title.textContent = 'OpenZero · Petri Bloom behavioral results';
   }
   const family = root.querySelector('#radar-family');
   const group = root.querySelector('#radar-group');
@@ -279,7 +281,7 @@
     const words = names.map((name, i) => {
       const sideways = Math.abs(Math.sin(step*i));
       const wrap = detail && sideways > 0.001 && name.length > 10;
-      const lines = wrap ? name.split(/(?<=-)| /) : [name];
+      const lines = wrap ? name.replace(/-/g, '- ').split(' ') : [name];
       if (detail && sideways > 0.001) {
         for (const line of lines) {
           const sample = draw(svg, 'text', {'font-size': fontSize, 'font-weight': 700}, line);
@@ -373,7 +375,11 @@
     const globals = e.detail?.globals;
     if (globals && 'widgetState' in globals) restore(globals.widgetState);
   });
-  new ResizeObserver(([entry]) => plot(entry.contentRect.width)).observe(svg.parentElement);
+  const observer = new ResizeObserver(([entry]) => plot(entry.contentRect.width));
+  root.hidden = false;
+  plot(svg.parentElement.clientWidth);
+  observer.observe(svg.parentElement);
+  document.getElementById('radar-preview').remove();
 })();
 </script>
 </main>

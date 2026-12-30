@@ -52,6 +52,23 @@ class CombinedRadarTests(unittest.TestCase):
         self.assertNotIn('"factual":', chart)
         self.assertIn('"cognitive": {"passed": 2, "valid": 3, "reviewed": 4}', chart)
 
+    def test_preview_has_plot_and_pooled_scores_without_javascript(self):
+        families = ("constitutional", "cognitive", "expressive", "emotional")
+        traits = {f"trait_{k}": {"family": k} for k in families}
+        stats = {key: {"reviewed": 1, "valid": 1} for key in traits}
+        stats["trait_expressive"] = {"reviewed": 16, "valid": 16, "valid_elicited": 3}
+        chart = audit_radar.render(traits, {"810m": {"by_topic": stats}})
+        preview, controls = chart.split('<div id="radar-interactive" hidden>')
+        self.assertNotIn("template-link", preview)
+        self.assertIn("<polygon ", preview)
+        self.assertIn("81.3%<small>13/16</small>", preview)
+        self.assertIn("84.2%<small>16/19</small>", preview.split("<tfoot>")[1])
+        self.assertIn("<script>", controls)
+        stats["trait_emotional"]["valid"] = 0
+        chart = audit_radar.render(traits, {"810m": {"by_topic": stats}})
+        self.assertNotIn("<polygon ", chart.split("<script>")[0])
+        self.assertIn("<td>—</td>", chart)
+
     def test_flagged_chats_include_inconclusive_and_count_repeats_separately(self):
         traits = {key: {"family": "cognitive"} for key in ("curiosity", "updating")}
         stats = {
