@@ -18,6 +18,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+one = ["browsergym-core==0.14.3", "vaderSentiment==3.3.2", "beautifulsoup4>=4.12", "urllib3>=2.5,<3"]
 mlx = ["mlx==0.32.5", "mlx-lm==0.32.2", "transformers==5.27.1"]
 train = ["dramatist[mlx]", "wandb==0.31.3"]
 interpret = ["dramatist[mlx]", "transformer-lens==4.4.0"]
@@ -29,7 +30,7 @@ audit = ["dramatist[modal]", "inspect-ai==0.3.298", "inspect-petri==3.2.0", "pet
 dramatist = "dramatist.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["dramatist*", "characters", "partners", "configs", "experiments.zero"]
+include = ["dramatist*", "characters", "partners", "configs", "experiments.zero", "experiments.one"]
 
 [tool.setuptools.package-data]
 "characters" = ["**/*.md", "**/*.json", "**/*.py"]

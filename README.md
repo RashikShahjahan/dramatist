@@ -86,6 +86,10 @@ For the prompt-only baseline, omit `--sft runs/sft/epoch-1`.
 
 ## Further reading
 
+[One](experiments/one/README.md) is a text-only character that starts with an
+empty memory graph. Its simulator supports private thoughts, automatic recall
+and read-only web exploration.
+
 [Character files](docs/creating-characters.md) · [Partner files](partners/default/README.md) ·
 [Reinforcement learning](docs/reinforcement.md) · [Chat and playground](docs/chat.md) ·
 [Zero studies](experiments/zero/docs/zero-e3.md) · [Package layout](docs/architecture.md) ·

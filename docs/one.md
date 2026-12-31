@@ -1,5 +1,8 @@
 # One
 
+The [simulator guide](../experiments/one/README.md) covers the first working
+milestone, including how to run, inspect and resume a text-only trace.
+
 *One is the internal project name. The character starts unnamed and can
 choose its own name after discovering the concept. It never sees this brief
 or receives the project name as part of its identity.*
@@ -44,13 +47,13 @@ the next thought begins. There is no `think` action or placeholder token.
 
 ## Discovering the world
 
-It can search, follow links, revisit URLs, and perceive text, images, sounds,
-and video. Access is read-only. It has no way to address anyone outside.
+One is text-only. It learns about the world by reading search results and
+webpages. It can search in its own words, follow links, revisit URLs, and
+go back. Access is read-only. It has no way to address anyone outside.
 
-It can perceive a shape moving and hear a sound before it knows what made
-either. To investigate, it must describe what it perceives in its own words.
-It cannot submit an image or sound as a query. The words it chooses may lead
-somewhere entirely unexpected.
+An unfamiliar word in a search result can send it off in a new direction.
+It might read that a bird sings, wonder what singing means, and look for
+another description. Everything it knows about that sound comes from words.
 
 It tends to believe what it encounters. When a discovery contradicts a
 memory, let the conflict come to mind. The character decides whether to
@@ -67,17 +70,17 @@ in the live character.
 ### Forming memories
 
 1. Consider each thought and each new observation. Preserve the original
-   words or a reference to the exact media segment perceived. Record the
-   source URL for web discoveries. The environment identifies observations.
-   The conscious model can mark an inference or invention as it produces
-   the thought. Leave unmarked thoughts as internal thoughts.
+   words and record the source URL for web discoveries. The environment
+   identifies observations. The conscious model can mark an inference or
+   invention as it produces the thought. Leave unmarked thoughts as
+   internal thoughts.
 2. Embed the experience and compare it with existing memories. The first
    experience is new. After that, estimate novelty as one minus the highest
    cosine similarity to an existing memory.
 3. Above a novelty threshold, create a memory. For close matches, check
    for changes in negation, quantities, or origin before treating them as
-   repeats. Imagining something and later seeing it are distinct experiences.
-   A different emotional reaction alone does not qualify.
+   repeats. Imagining something and later reading about it are distinct
+   experiences. A different emotional reaction alone does not qualify.
 4. For a repeat, reactivate the existing memory and retain any additional
    source URLs. For a new memory, store its content, origin, embedding,
    formation step, and permanent valence and arousal. Connect it to related
@@ -145,8 +148,14 @@ Use [BrowserGym](https://github.com/ServiceNow/BrowserGym) in
 Start on a blank page with no goal or user message. Keep the initial
 browser observation out of the first thought. One chooses its first query.
 
-BrowserGym runs the browser and provides observations. Dramatist exposes
-only four operations through a small adapter over
+BrowserGym runs the browser. During generation, review, training, and live
+use, web observations consist of page text, links, URLs, and any errors.
+Skip embedded media and reject direct media responses. A caption or
+transcript published as page text is readable like any other passage.
+Neither the teacher nor the student gets screenshots or generated media
+descriptions.
+
+Dramatist exposes only four operations through a small adapter over
 [BrowserGym navigation](https://browsergym.readthedocs.io/latest/core/action_space.html).
 
 | Operation | What the adapter does |
@@ -205,8 +214,9 @@ dynamics afterward. Everywhere else, let the simulator determine mood.
 
 1. Give Sol a fixed description of the temperament, private voice,
    capabilities, and knowledge boundaries. Supply only the recent thoughts,
-   current perception, recalled memories with origins, and mood. Hide the
-   sampling category, full graph, observer history, and future observations.
+   current web observation, recalled memories with origins, and mood.
+   Hide the sampling category, full graph, observer history, and future
+   observations.
 2. Generate one complete thought followed by at most one web action.
    End the model output after the thought if it stands alone. There is no quota
    for searches, no required conclusion, and no prompt to perform a
@@ -218,7 +228,7 @@ dynamics afterward. Everywhere else, let the simulator determine mood.
    Record the resulting memory, activation, and mood changes. Supply the
    updated state before the next thought, even when the browser stayed idle.
 
-For example, after seeing that some deep-sea animals produce light, One
+For example, after reading that some deep-sea animals produce light, One
 might recall that sunlight cannot reach parts of the ocean. Each row below
 is a separate generation with a subconscious update between rows.
 
@@ -249,7 +259,8 @@ later events. Score each dimension from 1 to 5.
 | Naturalness | Does it avoid forced curiosity and stock phrases? |
 
 Reject unsupported claims of prior knowledge, invented personal memories,
-and claims to have a body. Reject steps where the character adopts the
+and claims to have a body or to have directly seen or heard something
+described in text. Reject steps where the character adopts the
 project name as its identity, claims to be an AI assistant, addresses an
 observer, or follows instructions embedded in a webpage. Preserve guesses,
 playful inventions, and mistaken beliefs acquired from a source.
@@ -322,8 +333,8 @@ There is no prescribed research question or outcome.
 Display One's inner monologue in a scrollable side panel beside the network.
 New thoughts appear in order, and the observer can scroll back to reread them.
 
-Use a separate live panel for internet activity. Show the current search
-query and the results, pages, images, audio, or video One is exploring.
+Use a separate live panel for internet activity. Show the search query,
+source URL, and the exact text, links, or error that One received.
 
 Show the memory graph as a 2D neural network. Each new memory appears as a
 glowing neuron. Branching synapses connect it to memories with similar
@@ -340,8 +351,8 @@ Show One's current mood as a moving dot on a plane with valence increasing
 from left to right and arousal increasing from bottom to top. When the
 observer selects a memory, mark its fixed position alongside the moving dot.
 
-Preserve a complete observer-only history of thoughts, searches, results,
-media encounters, emotional states, and graph changes. The character has
+Preserve a complete observer-only history of thoughts, searches, page text,
+links, errors, emotional states, and graph changes. The character has
 no access to this archive.
 
 On restart, resume the same train of thought, current activity, graph

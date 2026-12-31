@@ -1,0 +1,13 @@
+{
+  "rest": {"valence": 0.3, "arousal": 0.2},
+  "novelty_threshold": 0.16,
+  "link_floor": 0.4,
+  "retention": 0.65,
+  "spread": 0.2,
+  "mood_gain": 0.5,
+  "mood_inertia": 0.75,
+  "drift": 0.05,
+  "recall_count": 3,
+  "recent_count": 4,
+  "search_url": "https://lite.duckduckgo.com/lite/"
+}
