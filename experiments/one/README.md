@@ -218,17 +218,29 @@ malformed archives and records errors. It cannot check factual grounding
 or character fidelity.
 
 The first copy of each exact sequence of visible states, decisions and
-results wins. Among distinct trajectories, the third and subsequent uses
-of the same first three words of the first generated thought are flagged.
-Set `--opening-limit N` to allow N uses. Other flags include an exact
-thought repeat and a query repeated within the previous four searches.
-A visit to saved search results does not run
-another search or count toward that limit. Text matching
-normalizes Unicode, case and whitespace. These are provisional heuristics.
-Quiet thoughts, failed reads and ordinary revisits can all survive.
+results wins. The filter then queues four kinds of repetition.
 
-* `summary.json` records sources, counts, duplicate and error details, and
-  the status, reasons and ID for each unique trajectory's generated steps.
+* **Opening.** Flag the third use of any six consecutive words in the
+  first generated thought of distinct traces in this batch. Count each
+  phrase once per trace. For shorter openings compare the entire word
+  sequence. Ignore punctuation between words and treat curly and straight
+  apostrophes alike. Set `--opening-limit N` to allow N uses.
+* **Thought.** Flag an exact repeat anywhere in the same trajectory.
+* **Search.** Flag the same query within the previous four decisions or
+  on its third and later uses anywhere in the trajectory. Quiet steps and
+  visits count toward elapsed decisions. A cached visit to search results
+  never adds another query.
+* **Failed read.** Flag the fourth and later identical errors at the same
+  URL. Success or a different error at that URL resets the streak. Visits
+  elsewhere leave it alone.
+
+Thoughts and queries use Unicode, case and whitespace normalization.
+Supplied context counts toward repetition within a trajectory. The
+[calibration results](#filter-calibration) describe the tradeoffs.
+
+* `summary.json` records thresholds, sources, counts, overused phrases,
+  duplicate and error details, and the status, reasons and ID for each
+  unique trajectory's generated steps.
 * `queue.jsonl` gives the pre-decision state, decision and reasons for
   each unresolved flag. A flag holds that step and its entire suffix, so
   the held count can exceed the queue length.
@@ -243,6 +255,49 @@ own flag. A rejection discards that decision and everything after it.
 Omit undecided IDs. Unknown IDs or verdicts from changed traces, first
 steps or reasons stop publication. Carry previous verdicts
 forward when adding new ones.
+
+### Filter calibration
+
+Compared with `f0b2440` on version 1 archives, before any manual verdicts.
+Counts are generated decisions in resumable prefixes. A single opening
+flag can hold a whole trace. Queue counts include later flags in held
+suffixes.
+
+| Sol batch | Generated | Previous candidates | New candidates | Previous queue | New queue |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Four 20-step batches, 200 traces | 3,800 | 3,113 | 3,684 | 38 | 7 |
+| B, 50 steps, 50 traces | 2,470 | 2,074 | 2,378 | 11 | 19 |
+| Remaining B, 20 steps, 20 traces | 380 | 361 | 380 | 1 | 0 |
+| Total | 6,650 | 5,548 | 6,442 | 50 | 26 |
+
+For reproduction, screen `runs/one-sol-sol`, `runs/one-abc/A`,
+`runs/one-abc/C` and `runs/one-seed-pilot` separately in sorted
+candidate/run order with `--first 2`. For `runs/one-b-50`, use plan order
+and separate the 20 spontaneous starts (`--first 1`) from the 30 supplied
+starts (`--first 2`). Exclude their original 20-step sources when screening
+the remaining `runs/one-abc/B` traces. Batch boundaries and ordering matter.
+
+* The old three-word prefix held unrelated starts such as “I wonder what”.
+  On the first 200 traces, five-, six- and seven-word spans flagged 11,
+  six and four openings respectively. Six caught “first sentence will
+  make me picture” even with an extra word earlier in the thought. Five
+  also matched “I wonder what someone else”. Paraphrases can still pass.
+* Counting the last four searches caught returns as far apart as 39
+  decisions. Four decisions matches the default recent context. Windows
+  of two through eight gave identical counts here. Immediate loops are
+  covered by tests, with little evidence for the exact cutoff in these runs.
+* Run 44 in the 50-step batch tried the same unsupported file ten times.
+  Starting review on failure three, four or five held 195, 92 or 51
+  decisions respectively across that batch with other rules fixed.
+  Four allows two retries and still catches all five traces with four
+  or more matching failures. Those five traces accounted for all 19
+  queue entries, including one repeated query. All 50 retained a prefix.
+
+These figures measure retention and review load. The 50-step runs informed
+the retry rule. The remaining 20 B runs share seed families and had no new
+flags. A separate 50-trace Inkling check retained all nine exact thought
+flags. None of these comparisons establish semantic quality or performance
+on fresh version 2 generation.
 
 ## Tests
 

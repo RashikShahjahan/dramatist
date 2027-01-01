@@ -9,7 +9,7 @@ from dramatist.simulation.browsing import Failure, Page
 from dramatist.simulation.exploration import Decision, Trace
 from experiments.one.filter import screen
 from experiments.one.replay import snapshots
-from tests.test_one import PAGES, SEARCH, VISIT, A, B, act, simulator
+from tests.test_one import PAGES, SEARCH, VISIT, A, B, C, act, simulator
 
 
 class TestOneFilter(unittest.TestCase):
@@ -113,14 +113,84 @@ class TestOneFilter(unittest.TestCase):
         self.assertEqual(report["flags"], {})
         self.assertEqual(self.prefix(self.out), session.trace)
 
+    def test_late_return_then_persistent_search_in_branch(self):
+        session = simulator(visit=lambda url: Page(url=url, text="Result"))
+        for step in range(1, 12):
+            if step in (1, 6, 11):
+                act(session, SEARCH, f"Thought {step}")
+            else:
+                session.step(Decision(thought=f"Thought {step}"))
+        path = self.write(session.trace)
+        report = screen([path], self.out, first=6)
+        self.assertEqual(report["counts"]["candidate"], 5)
+        (item,) = self.queue()
+        self.assertEqual(item["step"], 11)
+        self.assertEqual(item["reasons"], ["repeated_search"])
+
+    def test_search_window_includes_fourth_previous_decision(self):
+        session = simulator(visit=lambda url: Page(url=url, text="Result"))
+        act(session, SEARCH, "Try it.")
+        for i in range(3):
+            session.step(Decision(thought=f"Thought {i}"))
+        act(session, SEARCH, "Once more.")
+        report = screen([self.write(session.trace)], self.out)
+        self.assertEqual(report["flags"], {"repeated_search": 1})
+        self.assertEqual(self.queue()[0]["step"], 5)
+
+    def test_persistent_failure_is_per_url_and_resets_on_change_or_success(self):
+        failure = Failure(url=B, error="Unavailable")
+        changed = Failure(url=B, error="Timeout")
+        results = [
+            failure,
+            failure,
+            Failure(url=C, error="Unavailable"),
+            failure,
+            changed,
+            changed,
+            changed,
+            PAGES[1],
+            changed,
+            changed,
+            changed,
+            changed,
+        ]
+        session = simulator(visit=Mock(side_effect=results))
+        for step in range(1, len(results) + 1):
+            act(session, {"op": "search", "query": f"find {step}"}, f"Thought {step}")
+        report = screen([self.write(session.trace)], self.out)
+        self.assertEqual(report["flags"], {"repeated_failure": 1})
+        self.assertEqual(self.queue()[0]["step"], len(results))
+        self.assertEqual(len(self.prefix(self.out).events), len(results) - 1)
+
+    def test_branch_retries_failed_link_after_quiet_steps(self):
+        failure = Failure(url=B, error="Unsupported content type")
+        session = simulator(visit=Mock(side_effect=[PAGES[0], *([failure] * 4)]))
+        act(session, SEARCH, "Try a story.")
+        for i in range(3):
+            act(session, VISIT, f"Try this page {i}.")
+            session.step(Decision(thought=f"Quiet thought {i}."))
+        before = session.trace
+        act(session, VISIT, "What follows that sentence?")
+        path = self.write(session.trace)
+        report = screen([path], self.out, first=7)
+        self.assertEqual(report["counts"]["candidate"], 1)
+        self.assertEqual(self.prefix(self.out), before)
+        (item,) = self.queue()
+        self.assertEqual(item["reasons"], ["repeated_failure"])
+        self.assertEqual(item["state"], before.visible())
+        save(self.verdicts, {item["id"]: "keep"})
+        kept = self.root / "kept"
+        screen([path], kept, first=7, verdicts=self.verdicts)
+        self.assertEqual(self.prefix(kept), session.trace)
+
     def test_unique_trajectories_and_generated_openings_only(self):
         paths = []
         for i, thought in enumerate(
             [
-                "Where is the end?",
-                "Where is the end?",
-                "Where is the start?",
-                "Where is the middle?",
+                "Where is the end of this story?",
+                "Where is the end of this story?",
+                "Where is the end of this sentence?",
+                "Wait, where is the end of this thought?",
             ]
         ):
             session = simulator()
@@ -136,8 +206,32 @@ class TestOneFilter(unittest.TestCase):
         self.assertEqual(item["trace"], "trace-004")
         self.assertEqual(item["step"], 2)
         self.assertEqual(item["reasons"], ["overused_opening"])
+        self.assertEqual(report["traces"][3]["overused_phrases"], ["where is the end of this"])
         self.assertFalse((self.out / "trace-004").exists())
         self.assertEqual(len(self.prefix(self.out).events), 2)
+
+    def test_generic_starts_and_short_complete_openings(self):
+        paths = []
+        for i, thought in enumerate(
+            [
+                "I wonder what a door is.",
+                "I wonder what it means.",
+                "I wonder what I'd find.",
+                "I'd like that.",
+                "I’d like that!",
+                "I'D LIKE THAT",
+                "Go go go go go go go go.",
+                "Go go go go go go again.",
+            ]
+        ):
+            session = simulator()
+            session.step(Decision(thought=thought))
+            paths.append(self.write(session.trace, f"{i}.json"))
+        report = screen(paths, self.out)
+        self.assertEqual(report["flags"], {"overused_opening": 1})
+        self.assertEqual(self.queue()[0]["trace"], "trace-006")
+        strict = screen(paths, self.root / "strict", opening_limit=1)
+        self.assertEqual(strict["flags"], {"overused_opening": 3})
 
     def test_different_observations_survive(self):
         paths = []

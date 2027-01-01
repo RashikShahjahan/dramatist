@@ -6,19 +6,35 @@ import json
 import re
 import tempfile
 import unicodedata
-from collections import Counter, deque
+from collections import Counter
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from dramatist.common.records import save
-from dramatist.simulation.browsing import Revisit, Search
+from dramatist.simulation.browsing import Failure, Revisit, Search
 from dramatist.simulation.exploration import Trace, unique_fields
 
 from .replay import snapshots as replay_snapshots
 
+OPENING_WORDS = 6
+SEARCH_WINDOW = 4
+SEARCH_LIMIT = 2
+FAILURE_LIMIT = 3
+
 
 def normalize(text):
     return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+
+
+def opening_phrases(thought):
+    """Count shared wording once per opening, even if it occurs twice in that thought."""
+    words = re.findall(r"\w+(?:'\w+)*", normalize(thought).replace("’", "'"))
+    if not words:
+        return set()
+    return {
+        " ".join(words[i : i + OPENING_WORDS])
+        for i in range(max(1, len(words) - OPENING_WORDS + 1))
+    }
 
 
 def query(action, search_url):
@@ -32,9 +48,11 @@ def query(action, search_url):
 
 def repetitions(trace):
     """Include supplied context when looking for loops, but never flag it as a target."""
-    searches = deque(maxlen=4)
+    searches = Counter()
+    last_search = {}
+    failures = {}
     thoughts = set()
-    for event in trace.events:
+    for step, event in enumerate(trace.events, 1):
         reasons = []
         thought = normalize(event.decision.thought)
         if thought in thoughts:
@@ -43,9 +61,22 @@ def repetitions(trace):
         term = query(event.decision.action, trace.settings.search_url)
         if term:
             term = normalize(term)
-            if term in searches:
+            # Quiet decisions and visits also separate two searches.
+            if searches[term] >= SEARCH_LIMIT or (
+                term in last_search and step - last_search[term] <= SEARCH_WINDOW
+            ):
                 reasons.append("repeated_search")
-            searches.append(term)
+            searches[term] += 1
+            last_search[term] = step
+        result = event.result
+        if isinstance(result, Failure):
+            error, count = failures.get(result.url, (None, 0))
+            count = count + 1 if error == result.error else 1
+            failures[result.url] = (result.error, count)
+            if count > FAILURE_LIMIT:
+                reasons.append("repeated_failure")
+        elif result:
+            failures.pop(result.url, None)
         yield reasons
 
 
@@ -163,11 +194,12 @@ def filter_batch(paths, folder, first, opening_limit, pending, queue):
             counts["duplicate_traces"] += 1
             continue
         seen[signature] = name
-        opening = normalize(trace.events[first - 1].decision.thought)
-        phrase = " ".join(re.findall(r"\w+(?:['’]\w+)*", opening)[:3])
-        openings[phrase] += 1
-        overused = bool(phrase) and openings[phrase] > opening_limit
-        rows, end, queued = select_prefix(snapshots, record, first, overused, pending, queue)
+        phrases = opening_phrases(trace.events[first - 1].decision.thought)
+        openings.update(phrases)
+        matches = sorted(p for p in phrases if openings[p] > opening_limit)
+        if matches:
+            record["overused_phrases"] = matches
+        rows, end, queued = select_prefix(snapshots, record, first, bool(matches), pending, queue)
         record.update(steps=rows, candidate_through=end)
         for row in rows:
             counts[row["status"]] += 1
@@ -182,6 +214,10 @@ def filter_batch(paths, folder, first, opening_limit, pending, queue):
     return {
         "first": first,
         "opening_limit": opening_limit,
+        "opening_words": OPENING_WORDS,
+        "search_window_steps": SEARCH_WINDOW,
+        "search_limit": SEARCH_LIMIT,
+        "failure_limit": FAILURE_LIMIT,
         "counts": dict(counts),
         "flags": dict(flags),
         "traces": records,

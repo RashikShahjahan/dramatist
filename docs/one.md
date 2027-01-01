@@ -257,8 +257,11 @@ is a separate generation with a subconscious update between rows.
 Pass the saved traces directly to the [offline filter](../experiments/one/README.md#filter-trajectories-offline).
 It replays each trace locally, checks navigation and memory references,
 excludes malformed archives and removes exact duplicates. It flags repeated
-thoughts, repeated searches and overused openings. Quiet stretches, failed
-reads and ordinary revisits can all survive.
+thoughts, rapid or persistent search repeats, recurring phrases in generated
+openings and persistent failures at the same URL. Quiet stretches, isolated
+failures and ordinary revisits can all survive. See the
+[calibration results](../experiments/one/README.md#filter-calibration)
+for the thresholds and their effect on candidate counts.
 
 The filter saves the prefix before the first unresolved flag or rejection.
 A manual keep clears that flag. A rejection discards the affected suffix.
