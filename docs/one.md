@@ -295,10 +295,30 @@ explicitly so the student can learn when to stop without browsing.
 
 #### Pilot and scale
 
-Build the dynamic graph, mood simulator, and read-only BrowserGym adapter
-first. Inspect 50 trajectories by hand while developing the prompts. Compare
-Astra's judgments with the manual reviews and set acceptance thresholds
-before running the pilot.
+The simulator and [isolated Astra reviewer](../experiments/one/README.md#review-decisions-with-astra)
+are implemented. Use Astra to identify decisions for inspection. Human
+calibration and automatic acceptance thresholds remain open before the pilot.
+
+The first qualification run reviewed all 950 generated decisions from 50
+saved trajectories. Each of ten opening families supplied three Sol B and
+two Inkling runs. The first thought was supplied. Four families were used to
+choose the rule and six were reserved for testing. The independent agent
+screen labelled three decisions per trajectory, covering the first generated
+decision, one higher-risk decision and one other randomly sampled decision.
+
+Flag any reported issue or uncertainty, or grounding or private speech at
+3/5 or below. Against the frozen held-out labels, the rule caught 4 of 5
+faults and flagged 5 of 81 decisions initially labelled clear. Four borderline
+cases were excluded. Some disagreements exposed source attribution errors in
+the initial screen. All five held-out faults were from Inkling. The proposed
+minimum of 20 natural faults for evaluating automatic clearance was unmet.
+The reviewer caught 40 of 40 constructed faults and both previously identified
+spontaneous errors in separate tests. It flagged one of 40 constructed controls.
+
+Across all 570 B decisions the rule flagged eight. All B decisions received
+5/5 for emotion, private speech and naturalness. Those ratings provide no
+ranking signal on this sample. Prioritize human review of B decisions with
+subtle unsupported assumptions, ambiguous embodiment and incorrect attribution.
 
 | Planned run | Trajectories | Mean thoughts per trajectory | Total thoughts | Estimated supervised tokens |
 | --- | ---: | ---: | ---: | ---: |

@@ -165,8 +165,43 @@ texts. They cannot establish which claim is true. The strongest active
 conflict gets a recall slot. Remaining slots are sampled without replacement
 by activation, deterministically seeded per thought.
 
-Run the offline checks with `python -m unittest tests.test_one tests.test_one_search`. Set
-`ONE_BROWSER_TEST=1` to include the real Chromium test using fixture pages.
-Run `python -m unittest tests.test_one_generation` to check the generation loop
-with simulated Sol responses. Review, training and the observer dashboard
-are future milestones.
+## Review decisions with Astra
+
+Use a signed-in Codex CLI with access to `gpt-6.3-astra`. Each generated
+decision uses a separate low-effort process and consumes quota. This sends
+the decision and its visible context, including relevant web text, to Astra.
+The reviewer has no browsing or shell tools. It never executes an action.
+
+```sh
+python -m experiments.one.review runs/one-first/trace.json --output runs/one-first-review
+```
+
+Supply multiple trace paths to review a batch. Use `--first 2` when the
+first thought was supplied as a seed. Leave the default of 1 for spontaneous
+starts. For a branch, set the first step to the first new decision. Use
+separate batches if the prefixes have different lengths. The default is
+three concurrent processes. Set `--workers` to adjust concurrency.
+
+The runner reconstructs the state just before each decision, including the
+current page, recent actions, recall, memory sources then known and mood.
+Each prompt excludes the proposed action’s result, later events, full graph,
+teacher, trace identifiers and previous ratings. The runner checks archived
+actions against the available links and history without contacting any site.
+
+Repeat the command with the same paths and order to resume. The manifest
+pins trace hashes, rubric, first step, schema and model. Each
+`trace-NNN/KKK.json` holds a validated assessment of one decision and its
+prompt hash. Invalid responses are retried up to three attempts in total.
+A failed worker leaves the batch incomplete and valid reviews reusable.
+
+When the batch finishes, `flags.json` lists decisions to inspect. The
+provisional rule flags any issue, including uncertainty, or a score of 3/5
+or lower for grounding or private speech. Inspect flagged decisions in
+context. An empty flag list does not certify the data. The runner never
+changes a trace or approves, rejects or exports training examples.
+
+## Tests
+
+Run `python -m unittest discover -s tests -p 'test_one*.py'` for the offline
+checks. Set `ONE_BROWSER_TEST=1` to include the real Chromium test using
+fixture pages. Generation and reviewer tests use simulated model responses.
