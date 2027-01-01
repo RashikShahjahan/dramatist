@@ -1,17 +1,15 @@
-import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 from dramatist.common.records import save
 from dramatist.simulation.browsing import Failure, Page
 from dramatist.simulation.exploration import Decision, Trace
-from experiments.one import review
 from experiments.one.filter import screen
+from experiments.one.replay import snapshots
 from tests.test_one import PAGES, SEARCH, VISIT, A, B, act, simulator
-from tests.test_one_review import answer
 
 
 class TestOneFilter(unittest.TestCase):
@@ -20,7 +18,6 @@ class TestOneFilter(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.out = self.root / "filtered"
-        self.reviews = self.root / "reviews"
         self.verdicts = self.root / "verdicts.json"
 
     def write(self, trace, name="source.json"):
@@ -34,19 +31,8 @@ class TestOneFilter(unittest.TestCase):
     def prefix(self, output, index=1):
         path = output / f"trace-{index:03d}" / "trace.json"
         trace = Trace.model_validate_json(path.read_text())
-        list(review.decisions(trace))
+        list(snapshots(trace))
         return trace
-
-    def rate(self, path, ratings, first=1):
-        with (
-            patch("sys.stdout", io.StringIO()),
-            patch.object(
-                review,
-                "evaluate",
-                side_effect=[review.Review(**(answer() | change)) for change in ratings],
-            ),
-        ):
-            review.run([path], self.reviews, first, 1)
 
     def test_reject_bad_archives_without_affecting_other_traces(self):
         session = simulator(visit=Mock(side_effect=PAGES))
@@ -162,49 +148,25 @@ class TestOneFilter(unittest.TestCase):
         report = screen(paths, self.out)
         self.assertEqual(report["counts"]["candidate_traces"], 2)
 
-    def test_astra_triage_manual_verdicts_and_suffix(self):
+    def test_reject_discards_suffix_even_with_later_keep(self):
         session = simulator()
-        for thought in ["Seed", "First", "Second", "Third", "Fourth"]:
+        for thought in ["Seed", "First", "First", "Seed", "Fourth"]:
             session.step(Decision(thought=thought))
         path = self.write(session.trace)
-        self.rate(path, [{}, {"issue": "knowledge"}, {"grounding": 3}, {}], first=2)
-        save(self.reviews / "flags.json", {"flags": []})
-        with patch.object(review, "evaluate", side_effect=AssertionError):
-            report = screen([], self.out, reviews=self.reviews)
+        report = screen([path], self.out, first=2)
         self.assertEqual(report["first"], 2)
         self.assertEqual(report["counts"]["candidate"], 1)
         self.assertEqual(report["counts"]["held"], 3)
         a, b = self.queue()
-        self.assertEqual(a["review"]["issue"], "knowledge")
-        self.assertEqual(b["reasons"], ["astra_score"])
+        self.assertEqual([a["step"], b["step"]], [3, 4])
+        self.assertEqual(a["reasons"], ["repeated_thought"])
         save(self.verdicts, {a["id"]: "reject", b["id"]: "keep"})
         out = self.root / "cut"
-        report = screen([], out, reviews=self.reviews, verdicts=self.verdicts)
+        report = screen([path], out, first=2, verdicts=self.verdicts)
         self.assertEqual(report["counts"]["discarded"], 3)
         self.assertEqual(report["counts"]["queued"], 0)
         self.assertEqual(len(self.prefix(out).events), 2)
+        path.write_text(path.read_text() + " ")
         with self.assertRaisesRegex(ValueError, "stale"):
             screen([path], self.root / "stale", first=2, verdicts=self.verdicts)
         self.assertFalse((self.root / "stale").exists())
-
-    def test_fail_closed_on_missing_stale_or_changed_reviews(self):
-        session = simulator()
-        session.step(Decision(thought="A"))
-        session.step(Decision(thought="B"))
-        path = self.write(session.trace)
-        self.rate(path, [{}, {}])
-        file = self.reviews / "trace-001/002.json"
-        data = json.loads(file.read_text())
-        with self.assertRaises(ValueError):
-            screen([], self.out, reviews=self.reviews, first=2)
-        file.unlink()
-        with self.assertRaises(FileNotFoundError):
-            screen([], self.out, reviews=self.reviews)
-        save(file, data | {"prompt_hash": "changed"})
-        with self.assertRaisesRegex(ValueError, "Changed review input"):
-            screen([], self.out, reviews=self.reviews)
-        save(file, data)
-        path.write_text(path.read_text() + " ")
-        with self.assertRaisesRegex(ValueError, "Trace changed"):
-            screen([], self.out, reviews=self.reviews)
-        self.assertFalse(self.out.exists())

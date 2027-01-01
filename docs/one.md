@@ -152,7 +152,7 @@ browser observation out of the first thought. One chooses its first query.
 For live search, a separate Sol worker receives only One’s query. The adapter
 takes the ordered titles, snippets and URLs from the native search event
 and discards the worker’s answer. The teacher has no browser tools.
-BrowserGym opens the selected pages. During generation, review, training, and live
+BrowserGym opens the selected pages. During generation, training, and live
 use, web observations consist of page text, links, URLs, and any errors.
 Skip embedded media and reject direct media responses. A caption or
 transcript published as page text is readable like any other passage.
@@ -193,17 +193,14 @@ The first test is whether One can follow an idea for several thoughts
 without a new observation, make an association, and decide for
 itself whether to explore further.
 
-Start with GPT-6.2 Sol as the teacher, GPT-6.3 Astra as the independent
-reviewer, and Olmicro 275M Base as the student. Reuse the
-[Sol and Astra dispatch infrastructure](generation.md#dispatch-and-resume)
-with prompts and review criteria specific to One. Use MiniLM initially
-for semantic matching. Test both the teacher and reviewer on One before
-scaling.
+Use GPT-6.2 Sol as the teacher, Olmicro 275M Base as the student and
+MiniLM for semantic matching. Each teacher call produces one decision
+for one trajectory. Independent trajectories can run concurrently.
 
 #### Sample starting states
 
 Begin with empty graphs and save snapshots as the teacher explores the
-real web through BrowserGym. Use reviewed snapshots to start subsequent
+real web through BrowserGym. Use snapshots from the offline filter to start subsequent
 trajectories. Preserve the recent thoughts, graph, activation, mood, browser
 history, current page, and exact observation together. Never invent a
 backstory to fill a gap in coverage.
@@ -255,37 +252,20 @@ is a separate generation with a subconscious update between rows.
 | I wonder whether a light can give its owner away. | — |
 | If I were a little light trying to hide, I would want a way to switch myself off. | `search("can deep sea animals turn their light off")` |
 
-#### Filter and review
+#### Filter trajectories offline
 
-The [offline filter](../experiments/one/README.md#filter-trajectories-offline)
-checks for malformed output, actions without thoughts, unavailable destination
-IDs or memory references, repeated search loops, duplicate trajectories and
-overused openings. It flags repetition for review so a deliberate revisit
-can survive. It can combine those flags with saved Astra reviews and human
-verdicts, then reconstruct the candidate prefix before the first unresolved
-or rejected step. Automatic clearance remains uncalibrated.
+Pass the saved traces directly to the [offline filter](../experiments/one/README.md#filter-trajectories-offline).
+It replays each trace locally, checks navigation and memory references,
+excludes malformed archives and removes exact duplicates. It flags repeated
+thoughts, repeated searches and overused openings. Quiet stretches, failed
+reads and ordinary revisits can all survive.
 
-In a fresh context, give Astra the state available at the decision and the
-proposed continuation. Hide the teacher's identity, sampling category, and
-later events. Score each dimension from 1 to 5.
-
-| Dimension | Review question |
-| --- | --- |
-| Character fidelity | Does the temperament come through? |
-| Knowledge grounding | Could One know this from the available experience? |
-| Continuity | Can the reader follow how this idea arose? |
-| Emotional consistency | Is the reaction plausible given the current mood? |
-| Private speech | Does the thought sound addressed to itself? |
-| Naturalness | Does it avoid forced curiosity and stock phrases? |
-
-Reject unsupported claims of prior knowledge, invented personal memories,
-and claims to have a body or to have directly seen or heard something
-described in text. Reject steps where the character adopts the
-project name as its identity, claims to be an AI assistant, addresses an
-observer, or follows instructions embedded in a webpage. Preserve guesses,
-playful inventions, and mistaken beliefs acquired from a source.
-Keep quiet stretches, failed searches, and changes of interest. If a step
-fails, resume from the last clean snapshot or discard the affected suffix.
+The filter saves the prefix before the first unresolved flag or rejection.
+A manual keep clears that flag. A rejection discards the affected suffix.
+To replace a discarded suffix, resume generation from the saved prefix.
+The filter cannot determine whether a thought draws on unsupported knowledge,
+invents personal history or stays in character. Check these behaviours in
+held-out evaluation.
 
 Label behaviour after generation. Track curiosity, association, imagination,
 play, contemplation, tangents, hypotheses, investigation, recognition,
@@ -308,40 +288,15 @@ explicitly so the student can learn when to stop without browsing.
 | --- | --- |
 | Input only | Recent context, observations, current destination IDs and URLs, recalled memories and origins, valence and arousal |
 | Supervised targets | New thought, any inference or invention tag, optional search query or visit ID with its action, termination tokens |
-| Excluded | Teacher instructions, review notes, scores, sampling labels, full graph, observer archive |
+| Excluded | Teacher instructions, filter metadata, sampling labels, full graph, observer archive |
 
 #### Pilot and scale
 
-The simulator and [isolated Astra reviewer](../experiments/one/README.md#review-decisions-with-astra)
-are implemented. Use Astra to identify decisions for inspection. Human
-calibration and automatic acceptance thresholds remain open before the pilot.
-
-The first qualification run reviewed all 950 generated decisions from 50
-saved trajectories. Each of ten opening families supplied three Sol B and
-two Inkling runs. The first thought was supplied. Four families were used to
-choose the rule and six were reserved for testing. The independent agent
-screen labelled three decisions per trajectory, covering the first generated
-decision, one higher-risk decision and one other randomly sampled decision.
-
-Flag any reported issue or uncertainty, or grounding or private speech at
-3/5 or below. Against the frozen held-out labels, the rule caught 4 of 5
-faults and flagged 5 of 81 decisions initially labelled clear. Four borderline
-cases were excluded. Some disagreements exposed source attribution errors in
-the initial screen. All five held-out faults were from Inkling. The proposed
-minimum of 20 natural faults for evaluating automatic clearance was unmet.
-The reviewer caught 40 of 40 constructed faults and both previously identified
-spontaneous errors in separate tests. It flagged one of 40 constructed controls.
-
-Across all 570 B decisions the rule flagged eight. All B decisions received
-5/5 for emotion, private speech and naturalness. Those ratings provide no
-ranking signal on this sample. Prioritize human review of B decisions with
-subtle unsupported assumptions, ambiguous embodiment and incorrect attribution.
-
-In a separate length comparison, 50 Sol B trajectories continued from 20
+In a length comparison, 50 Sol B trajectories continued from 20
 to 50 thoughts under the original navigation format. Successful returns
 to previously read web pages rose from 9 in 970 generated decisions to
 50 in the next 1,500. Of those later returns, 46 used ordinary links.
-These counts precede quality review and the switch to two actions.
+These counts precede filtering and the switch to two actions.
 
 | Planning scenario | Trajectories | Thoughts per trajectory | Total thoughts | Estimated supervised tokens |
 | --- | ---: | ---: | ---: | ---: |

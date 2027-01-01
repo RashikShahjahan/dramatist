@@ -184,11 +184,11 @@ any new result, changed memory indices, possible conflicts, activation,
 recall and mood. A quiet decision keeps the current page without learning
 it again. Resuming requires no network replay.
 
-New traces use version 2. Review and filtering still reconstruct the original
+New traces use version 2. The filter reconstructs the original
 states and actions for version 1 archives. To continue an old trace, use
 `--from-trace` with a fresh output directory. The branch keeps its historical
 prefix and uses search and visit for new decisions. Set `--first` to the
-first new step when reviewing or filtering that branch for training.
+first new step when filtering that branch for training.
 
 Only pass `Trace.visible()` to the decision maker. The fixed prompt is
 available via `experiments.one.run.instructions()`. The profile and
@@ -199,96 +199,53 @@ texts. They cannot establish which claim is true. The strongest active
 conflict gets a recall slot. Remaining slots are sampled without replacement
 by activation, deterministically seeded per thought.
 
-## Review decisions with Astra
-
-Use a signed-in Codex CLI with access to `gpt-6.3-astra`. Each generated
-decision uses a separate low-effort process and consumes quota. This sends
-the decision and its visible context, including relevant web text, to Astra.
-The reviewer has no browsing or shell tools. It never executes an action.
-
-```sh
-python -m experiments.one.review runs/one-first/trace.json --output runs/one-first-review
-```
-
-Supply multiple trace paths to review a batch. Use `--first 2` when the
-first thought was supplied as a seed. Leave the default of 1 for spontaneous
-starts. For a branch, set the first step to the first new decision. Use
-separate batches if the prefixes have different lengths. The default is
-three concurrent processes. Set `--workers` to adjust concurrency.
-
-The runner reconstructs the state just before each decision, including the
-current page, recent actions, recall, memory sources then known and mood.
-Each prompt excludes the proposed action’s result, later events, full graph,
-teacher, trace identifiers and previous ratings. The runner checks archived
-actions against the destinations available at that step and verifies cached
-observations without contacting any site.
-
-Repeat the command with the same paths and order to resume. The manifest
-pins trace hashes, rubric, first step, schema and model. Each
-`trace-NNN/KKK.json` holds a validated assessment of one decision and its
-prompt hash. Invalid responses are retried up to three attempts in total.
-A failed worker leaves the batch incomplete and valid reviews reusable.
-
-When the batch finishes, `flags.json` lists decisions to inspect. The
-provisional rule flags any issue, including uncertainty, or a score of 3/5
-or lower for grounding or private speech. Inspect flagged decisions in
-context. An empty flag list does not certify the data. The runner never
-changes a trace or approves, rejects or exports training examples.
-
 ## Filter trajectories offline
 
-For mechanical checks alone, pass one or more archives in a stable order.
-Use `--first 2` for a supplied opening or the first new step for a branch.
-Earlier steps provide context and never count toward the candidate total.
+Pass one or more saved traces directly to the local filter in a stable order.
 
 ```sh
 python -m experiments.one.filter runs/one-first/trace.json --output runs/one-screen
 ```
 
-To include Astra, run from the same working directory as the reviewer.
-The manifest supplies the ordered archives and first generated step.
+Keep the default `--first 1` for spontaneous starts. Use `--first 2` for
+a supplied opening or set it to the first new step for a branch. Filter
+traces with different starting steps separately. Earlier steps provide
+context and never count toward the candidate total.
 
-```sh
-python -m experiments.one.filter --reviews runs/one-first-review --output runs/one-filtered
-```
-
-Both modes run locally without model calls, browsing or source edits. They
-replay navigation, history, memory references, source growth and recall.
-Mechanical screening excludes malformed archives and records errors. With
-`--reviews`, any invalid trace, changed hash, incompatible rubric or missing
-or mismatched assessment stops the batch before publication. The filter
-reads each assessment directly, regardless of the contents of `flags.json`.
+The filter replays navigation, history, memory references, source growth
+and recall without model calls, browsing or source edits. It excludes
+malformed archives and records errors. It cannot check factual grounding
+or character fidelity.
 
 The first copy of each exact sequence of visible states, decisions and
 results wins. Among distinct trajectories, the third and subsequent uses
-of the same first three words of the first generated thought go to review.
+of the same first three words of the first generated thought are flagged.
 Set `--opening-limit N` to allow N uses. Other flags include an exact
-thought repeat, a query repeated within the previous four searches,
-and any Astra triage flag. A visit to saved search results does not run
+thought repeat and a query repeated within the previous four searches.
+A visit to saved search results does not run
 another search or count toward that limit. Text matching
 normalizes Unicode, case and whitespace. These are provisional heuristics.
 Quiet thoughts, failed reads and ordinary revisits can all survive.
 
 * `summary.json` records sources, counts, duplicate and error details, and
   the status, reasons and ID for each unique trajectory's generated steps.
-* `queue.jsonl` gives the pre-decision state, proposal and any Astra
-  assessment for each unresolved flag. A flag holds that step and its
-  entire suffix, so the held count can exceed the queue length.
+* `queue.jsonl` gives the pre-decision state, decision and reasons for
+  each unresolved flag. A flag holds that step and its entire suffix, so
+  the held count can exceed the queue length.
 * `trace-NNN/trace.json` saves the exact checkpoint before the first hold
   or rejection, including any supplied context. Only prefixes containing
   at least one candidate decision are written. Use them with `--from-trace`.
-  Candidates still require calibration before training.
 
 To resolve flags, save a JSON object mapping decision IDs from the queue
 or summary to `"keep"` or `"reject"`. Rerun the same inputs with
 `--verdicts verdicts.json` and a fresh `--output`. A keep clears only its
 own flag. A rejection discards that decision and everything after it.
 Omit undecided IDs. Unknown IDs or verdicts from changed traces, first
-steps, reasons or assessments stop publication. Carry previous verdicts
+steps or reasons stop publication. Carry previous verdicts
 forward when adding new ones.
 
 ## Tests
 
 Run `python -m unittest discover -s tests -p 'test_one*.py'` for the offline
 checks. Set `ONE_BROWSER_TEST=1` to include the real Chromium test using
-fixture pages. Generation and reviewer tests use simulated model responses.
+fixture pages. Generation tests use simulated model responses.

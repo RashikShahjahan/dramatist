@@ -14,7 +14,7 @@ from dramatist.common.records import save
 from dramatist.simulation.browsing import Revisit, Search
 from dramatist.simulation.exploration import Trace, unique_fields
 
-from . import review
+from .replay import snapshots as replay_snapshots
 
 
 def normalize(text):
@@ -53,40 +53,20 @@ def read_json(path):
     return json.loads(path.read_bytes(), object_pairs_hook=unique_fields)
 
 
-def load_batch(paths, reviews, first):
-    if reviews:
-        if paths:
-            raise ValueError("With --reviews, trace paths come from the review manifest")
-        manifest = read_json(reviews / "manifest.json")
-        entries = manifest.pop("traces")
-        if first is None:
-            first = manifest["first"]
-        if manifest != review.review_config(first):
-            raise ValueError("Starting step or Astra review configuration changed")
-    else:
-        entries = [{"path": str(path)} for path in paths]
-        first = 1 if first is None else first
-    if not entries or type(first) is not int or first < 1:
-        raise ValueError("Supply traces and a positive first generated step")
-    return entries, first
-
-
-def inspect_trace(snapshots, reviews, name, first):
+def fingerprint(snapshots):
     """Compare visible examples and outcomes, ignoring seeds and hidden graph metadata."""
     signature = hashlib.sha256()
-    ratings = {}
-    for k, event in enumerate(snapshots[-1].events, 1):
-        message = review.prompt(snapshots[k - 1].visible(), event.decision)
-        signature.update(review.sha(message).encode())
-        if event.result:
-            signature.update(event.result.model_dump_json().encode())
-        if reviews and k >= first:
-            file = reviews / name / f"{k:03d}.json"
-            ratings[k] = review.read_review(file, message)
-    return signature.hexdigest(), ratings
+    for past, event in zip(snapshots[:-1], snapshots[-1].events, strict=True):
+        step = [
+            past.visible(),
+            event.decision.model_dump(mode="json", exclude_none=True),
+            event.result.model_dump(mode="json") if event.result else None,
+        ]
+        signature.update(json.dumps(step, ensure_ascii=False, sort_keys=True).encode())
+    return signature.hexdigest()
 
 
-def select_prefix(snapshots, record, ratings, first, overused, pending, queue):
+def select_prefix(snapshots, record, first, overused, pending, queue):
     """A later keep cannot undo a hold or rejection earlier in the same trajectory."""
     trace = snapshots[-1]
     rows = []
@@ -98,13 +78,9 @@ def select_prefix(snapshots, record, ratings, first, overused, pending, queue):
             continue
         if k == first and overused:
             reasons.append("overused_opening")
-        rating = ratings.get(k)
-        if rating and rating.needs_review:
-            reasons.append("astra_" + rating.issue if rating.issue != "none" else "astra_score")
-        assessment = rating.model_dump() if rating else None
-        key = review.sha(
-            json.dumps([record["sha256"], first, k, assessment, reasons], sort_keys=True)
-        )
+        # Keep the reserved null slot so existing offline verdict IDs stay valid.
+        identity = [record["sha256"], first, k, None, reasons]
+        key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
         verdict = pending.pop(key, None)
         if verdict == "reject":
             status = "discarded"
@@ -120,7 +96,6 @@ def select_prefix(snapshots, record, ratings, first, overused, pending, queue):
                 **row,
                 state=snapshots[k - 1].visible(),
                 decision=trace.events[k - 1].decision.model_dump(mode="json"),
-                review=assessment,
             )
             queued += 1
             print(json.dumps(item, ensure_ascii=False), file=queue)
@@ -128,8 +103,10 @@ def select_prefix(snapshots, record, ratings, first, overused, pending, queue):
     return rows, end, queued
 
 
-def screen(paths, output, *, reviews=None, first=None, opening_limit=2, verdicts=None):
-    entries, first = load_batch(paths, reviews, first)
+def screen(paths, output, *, first=1, opening_limit=2, verdicts=None):
+    paths = list(paths)
+    if not paths or type(first) is not int or first < 1:
+        raise ValueError("Supply traces and a positive first generated step")
     if opening_limit < 1:
         raise ValueError("Opening limit must be positive")
     pending = read_json(verdicts) if verdicts else {}
@@ -138,11 +115,11 @@ def screen(paths, output, *, reviews=None, first=None, opening_limit=2, verdicts
     if output.exists():
         raise ValueError("Use a fresh output directory")
     output.parent.mkdir(parents=True, exist_ok=True)
-    # Publish only after validating the complete batch, including any later reviews.
+    # Publish only after checking every verdict against the supplied traces.
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         folder = Path(tmp)
         with (folder / "queue.jsonl").open("w") as queue:
-            summary = filter_batch(entries, folder, reviews, first, opening_limit, pending, queue)
+            summary = filter_batch(paths, folder, first, opening_limit, pending, queue)
         if pending:
             raise ValueError("Unknown or stale decision IDs in verdicts")
         save(folder / "summary.json", summary)
@@ -150,7 +127,7 @@ def screen(paths, output, *, reviews=None, first=None, opening_limit=2, verdicts
     return summary
 
 
-def filter_batch(entries, folder, reviews, first, opening_limit, pending, queue):
+def filter_batch(paths, folder, first, opening_limit, pending, queue):
     seen = {}
     openings = Counter()
     counts = Counter(
@@ -164,40 +141,33 @@ def filter_batch(entries, folder, reviews, first, opening_limit, pending, queue)
     )
     flags = Counter()
     records = []
-    for i, entry in enumerate(entries, 1):
-        path = Path(entry["path"])
+    for i, path in enumerate(map(Path, paths), 1):
         name = f"trace-{i:03d}"
         raw = path.read_bytes()
         source = hashlib.sha256(raw).hexdigest()
-        if reviews and source != entry["sha256"]:
-            raise ValueError(f"Trace changed since review: {path}")
         record = {"trace": name, "path": str(path), "sha256": source}
         records.append(record)
         try:
             trace = Trace.model_validate(json.loads(raw, object_pairs_hook=unique_fields))
-            snapshots = list(review.snapshots(trace))
+            snapshots = list(replay_snapshots(trace))
             if first > len(trace.events):
                 raise ValueError("No generated steps")
         except ValueError as exc:
-            if reviews:
-                raise ValueError(f"Invalid reviewed trace at {path}") from exc
             record["error"] = str(exc)[:500]
             counts["invalid_traces"] += 1
             continue
 
-        fingerprint, ratings = inspect_trace(snapshots, reviews, name, first)
-        if fingerprint in seen:
-            record["duplicate_of"] = seen[fingerprint]
+        signature = fingerprint(snapshots)
+        if signature in seen:
+            record["duplicate_of"] = seen[signature]
             counts["duplicate_traces"] += 1
             continue
-        seen[fingerprint] = name
+        seen[signature] = name
         opening = normalize(trace.events[first - 1].decision.thought)
         phrase = " ".join(re.findall(r"\w+(?:['’]\w+)*", opening)[:3])
         openings[phrase] += 1
         overused = bool(phrase) and openings[phrase] > opening_limit
-        rows, end, queued = select_prefix(
-            snapshots, record, ratings, first, overused, pending, queue
-        )
+        rows, end, queued = select_prefix(snapshots, record, first, overused, pending, queue)
         record.update(steps=rows, candidate_through=end)
         for row in rows:
             counts[row["status"]] += 1
@@ -211,7 +181,6 @@ def filter_batch(entries, folder, reviews, first, opening_limit, pending, queue)
 
     return {
         "first": first,
-        "reviews": str(reviews) if reviews else None,
         "opening_limit": opening_limit,
         "counts": dict(counts),
         "flags": dict(flags),
@@ -221,10 +190,9 @@ def filter_batch(entries, folder, reviews, first, opening_limit, pending, queue)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("paths", metavar="TRACE", type=Path, nargs="*")
-    parser.add_argument("--reviews", type=Path, help="Read a complete pinned Astra batch instead")
+    parser.add_argument("paths", metavar="TRACE", type=Path, nargs="+")
     parser.add_argument("--output", type=Path, required=True, help="New directory")
-    parser.add_argument("--first", type=int, help="First generated step (default 1 or manifest)")
+    parser.add_argument("--first", type=int, default=1, help="First generated step (default 1)")
     parser.add_argument("--opening-limit", type=int, default=2, help="Flag later matching openings")
     parser.add_argument("--verdicts", type=Path, help="JSON mapping of decision IDs to keep/reject")
     args = parser.parse_args()
