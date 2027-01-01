@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from dramatist.simulation.browsing import SEARCH_URL, Search, SearchUnavailable
+from dramatist.simulation.browsing import SEARCH_URL, SearchUnavailable
 from experiments.one.run import main, start
 from experiments.one.search import native_results, results_page, search
 from tests.test_one import SEARCH, A, B, act, simulator
@@ -40,7 +40,7 @@ class TestNativeSearch(unittest.TestCase):
         self.assertEqual(start().settings.search_url, SEARCH_URL)
         with (
             tempfile.TemporaryDirectory() as directory,
-            patch("sys.argv", ["run", "--output", directory, "--web"]),
+            patch("sys.argv", ["run", "--stdin", "--output", directory, "--web"]),
             patch("sys.stdin", io.StringIO(json.dumps(decision) + "\n")),
             patch("sys.stdout", io.StringIO()),
             patch(
@@ -84,19 +84,18 @@ class TestNativeSearch(unittest.TestCase):
                 native_results(data, "q")
         self.assertEqual(native_results(log("q", []), "q"), [])
 
-    def test_back_restores_search_and_revisit_refreshes_it(self):
+    def test_visit_restores_search_and_search_refreshes_it(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "searches"
             first = {"thought": "Look.", "action": SEARCH}
-            url = start().resolve(Search(**SEARCH))
             decisions = [
                 first,
-                {"thought": "Read.", "action": {"op": "open", "link": 1}},
-                {"thought": "Return.", "action": {"op": "back"}},
-                {"thought": "Again.", "action": {"op": "revisit", "url": url}},
+                {"thought": "Read.", "action": {"op": "visit", "id": 1}},
+                {"thought": "Return.", "action": {"op": "visit", "id": 2}},
+                {"thought": "Again.", "action": SEARCH},
             ]
             with (
-                patch("sys.argv", ["run", "--output", directory, "--web"]),
+                patch("sys.argv", ["run", "--stdin", "--output", directory, "--web"]),
                 patch("sys.stdin", io.StringIO("\n".join(map(json.dumps, decisions)))),
                 patch("sys.stdout", io.StringIO()),
                 patch(

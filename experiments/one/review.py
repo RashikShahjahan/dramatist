@@ -15,7 +15,7 @@ from pydantic import Field
 
 from dramatist.common.codex import EFFORT, worker_command
 from dramatist.common.records import digest, save
-from dramatist.simulation.browsing import Back, Page
+from dramatist.simulation.browsing import Page
 from dramatist.simulation.episodic import Record
 from dramatist.simulation.exploration import Trace, unique_fields
 
@@ -86,20 +86,22 @@ class Review(Record):
 def snapshots(trace):
     """Replay the initial state and each checkpoint without using future sources."""
     past = Trace.start(trace.settings, trace.seed)
+    if trace.legacy_steps and (trace.version != 2 or trace.legacy_steps > len(trace.events)):
+        raise ValueError("Invalid legacy prefix")
+    if trace.version == 1 or trace.legacy_steps:
+        past = past.model_copy(update={"version": 1})
     yield past
     for event in trace.events:
         action = event.decision.action
         if bool(action) != bool(event.result) or len(event.changes) != 1 + bool(action):
             raise ValueError("Inconsistent event")
-        if action:
-            past.resolve(action)
         history = past.history
-        if isinstance(action, Back):
-            history = history[:-1]
-            if event.result != past.events[history[-1]].result:
-                raise ValueError("Back did not restore the saved page")
-        elif isinstance(event.result, Page):
-            history = (*history, len(past.events))
+        if action:
+            # Replay the same ID resolution and cache policy, substituting the recorded
+            # response for a live fetch. Cached observations must match exactly.
+            result, history = past.navigate(action, lambda url, saved=event.result: saved)
+            if result != event.result:
+                raise ValueError("Visit did not restore the saved page")
         nodes = list(past.graph.nodes)
         for pos, change in enumerate(event.changes):
             if not 0 <= change.index < len(trace.graph.nodes):
@@ -149,6 +151,8 @@ def snapshots(trace):
         past = past.model_copy(
             update={"events": (*past.events, event), "graph": graph, "history": history}
         )
+        if len(past.events) == trace.legacy_steps:
+            past = past.branch()
         yield past
     if past != trace:
         raise ValueError("Archive does not match its event history")

@@ -1,4 +1,4 @@
-"""Run One from stdin or generate decisions with Sol up to a total step limit."""
+"""Generate a trajectory with Sol or read manual decisions with --stdin."""
 
 import argparse
 import json
@@ -15,6 +15,7 @@ from dramatist.simulation.exploration import Decision, Exploration, Trace
 from .generate import generate, prepare
 from .search import search
 
+DEFAULT_STEPS = 50
 PROFILE = ROOT / "characters" / "one"
 
 
@@ -32,24 +33,33 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path, help="Directory for trace.json")
     parser.add_argument("--web", action="store_true", help="Allow live read-only web requests")
-    parser.add_argument("--steps", type=int, help="Generate with Sol until this total event count")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--steps",
+        type=int,
+        default=DEFAULT_STEPS,
+        help="Generate with Sol until this total event count (default: %(default)s)",
+    )
+    mode.add_argument("--stdin", action="store_true", help="Read decisions from stdin until EOF")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--seed", type=int, default=60704)
     group.add_argument("--resume", action="store_true")
     group.add_argument("--from-trace", type=Path, help="Branch from a saved trace.json")
     args = parser.parse_args()
-    if args.steps is not None and args.steps < 1:
+    if args.steps < 1:
         parser.error("--steps must be positive")
     path = args.output / "trace.json"
     if args.resume:
         if not path.is_file():
             parser.error("No trace to resume")
         trace = Trace.model_validate_json(path.read_text())
+        if trace.version == 1:
+            parser.error("Use --from-trace with a new output directory to continue a v1 trace.")
     else:
         if path.exists():
             parser.error("Trace already exists. Use --resume or another directory.")
         if args.from_trace:
-            trace = Trace.model_validate_json(args.from_trace.read_text())
+            trace = Trace.model_validate_json(args.from_trace.read_text()).branch()
         else:
             trace = start(args.seed)
         args.output.mkdir(parents=True, exist_ok=True)
@@ -68,7 +78,7 @@ def main():
                 stack.callback(browser.close)
             return browser.visit(url)
 
-        if args.steps is not None:
+        if not args.stdin:
             if len(trace.events) >= args.steps:
                 print(f"Already at step {len(trace.events)}.", file=sys.stderr)
                 return

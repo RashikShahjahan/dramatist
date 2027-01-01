@@ -19,6 +19,15 @@ class Search(Record):
     query: str = Field(pattern=r"\S", max_length=512)
 
 
+class Visit(Record):
+    op: Literal["visit"]
+    id: int = Field(strict=True, ge=1)
+
+
+Action = Annotated[Search | Visit, Field(discriminator="op")]
+
+
+# Only v1 archive replay uses the original navigation vocabulary.
 class Open(Record):
     op: Literal["open"]
     link: int = Field(strict=True, ge=1)
@@ -33,7 +42,7 @@ class Back(Record):
     op: Literal["back"]
 
 
-Action = Annotated[Search | Open | Revisit | Back, Field(discriminator="op")]
+LegacyAction = Annotated[Open | Revisit | Back, Field(discriminator="op")]
 
 
 class Link(Record):
@@ -83,7 +92,18 @@ def check_url(url):
     return url
 
 
-def destination(action, search_url, current, available, previous):
+def destination(action, search_url, destinations):
+    match action:
+        case Search(query=query):
+            url = search_url + "?" + urlencode({"q": query})
+        case Visit(id=i) if 1 <= i <= len(destinations):
+            url = destinations[i - 1]["url"]
+        case _:
+            raise ValueError("Navigation unavailable in this state")
+    return check_url(url)
+
+
+def legacy_destination(action, search_url, current, available, previous):
     """Resolve against the same projection supplied to the decision maker."""
     match action:
         case Search(query=query):

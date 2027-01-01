@@ -1,8 +1,9 @@
 # One simulator
 
 One explores the web through text alone. The [One plan](../../docs/one.md)
-describes the character. The runner accepts manual decisions by default.
-With `--steps`, Sol generates each decision in a fresh Codex process.
+describes the character. The runner generates **50 thoughts by default**,
+with a fresh Sol process for each decision. Use `--steps N` to change the
+total or `--stdin` to supply decisions manually without starting a teacher.
 
 ## Run an autonomous trajectory
 
@@ -17,7 +18,7 @@ cannot browse ahead. Opening links sends requests to public websites.
 uv pip install -e '.[one]'
 export PLAYWRIGHT_BROWSERS_PATH="$VIRTUAL_ENV/browsers"
 python -m playwright install chromium
-python -m experiments.one.run --output runs/one-first --steps 20 --web
+python -m experiments.one.run --output runs/one-first --web
 ```
 
 The first decision has no page, memories, greeting or suggested query.
@@ -27,15 +28,16 @@ attempts in total. Model or browser process failures stop the run.
 A failed page load is an observation. Search worker failures stop the run
 before committing that decision.
 
-`--steps` counts total thoughts including the saved prefix. To finish an
-interrupted run, repeat its command with `--resume`. Increase the limit to
-continue. The runner checks the saved teacher prompt, model and browsing
-mode in `teacher.json`. To explore a different continuation of a reviewed
-20-step snapshot without modifying it, use a fresh output directory.
+The step limit counts all thoughts including the saved prefix and quiet
+steps. To finish an interrupted run, repeat its command with `--resume`.
+Increase the limit to continue past 50. The runner checks the saved teacher
+prompt, model and browsing mode in `teacher.json`. To continue a 50-step
+snapshot for another ten thoughts without modifying it, branch to a fresh
+output directory.
 
 ```sh
 python -m experiments.one.run --from-trace runs/one-first/trace.json \
-  --output runs/one-branch --steps 25 --web
+  --output runs/one-branch --steps 60 --web
 ```
 
 ## Compare independent first thoughts
@@ -74,10 +76,11 @@ python -m experiments.one.seed_pilot --output runs/one-pilot --select 1 2 1 1 2 
 ```
 
 Each opening is step 1 on five empty graphs, with recall seeds 60704–60708.
-Inkling generates steps 2–20, including all optional actions, at temperature
-0.8 and effort 0. Only the isolated Sol search worker sees the exact query
-and uses live search. Inkling sees the resulting page through the usual
-state. Count the 19 generated decisions when evaluating each run.
+Inkling generates steps 2–50 by default, including all optional actions, at
+temperature 0.8 and effort 0. Only the isolated Sol search worker uses live
+search. Inkling sees the resulting page through the usual state. Count the
+49 generated decisions when evaluating each run. Use `--steps N` to change
+the total, including the supplied seed.
 
 Each `candidate-NN/run-N/` has a teacher configuration, a checkpointed
 trace, raw samples with input hashes, and archives for any searches. The
@@ -91,7 +94,7 @@ From the checkout with the Python 3.12 virtual environment active, run
 
 ```sh
 uv pip install -e '.[one]'
-python -m experiments.one.run --output runs/one-quiet <<'END'
+python -m experiments.one.run --stdin --output runs/one-quiet <<'END'
 {"thought":"I can make a word longer just by thinking it twice."}
 {"thought":"Perhaps a very long word could fold up.","origin":"invention"}
 {"thought":"I quite like the folded part."}
@@ -111,16 +114,43 @@ export in effect when running the browser or its integration test.
 ```sh
 export PLAYWRIGHT_BROWSERS_PATH="$VIRTUAL_ENV/browsers"
 python -m playwright install chromium
-python -m experiments.one.run --output runs/one-quiet --resume --web
+python -m experiments.one.run --stdin --output runs/one-quiet --resume --web
 ```
 
 Supply a decision on each line. For example,
 `{"thought":"Does a word have folds?","action":{"op":"search","query":"folded words"}}`
 sends just the query to an isolated Sol search worker. Use Ctrl-D to finish.
-The other actions are `{"op":"open","link":1}` for the first link on the current page,
-`{"op":"revisit","url":"…"}` for an available URL and `{"op":"back"}` to
-restore the previous page from history. An invalid decision stops the runner
-before saving that step. Resume from the same output directory.
+
+## Search and visit
+
+A decision starts with a thought and can end with one action. To follow
+a link or return to a remembered page, choose an integer ID from the
+current state's `destinations`. For example, if the state includes
+
+```json
+{"destinations":[{"id":1,"label":"More words","url":"https://example.org/words"},{"id":2,"url":"https://example.org/folds"}]}
+```
+
+then the following decision selects the second destination.
+
+```json
+{"thought":"I want to read that part about folds again.","action":{"op":"visit","id":2}}
+```
+
+IDs start at 1 and apply only to this decision. The simulator lists current
+links in page order, then recent result URLs from newest to oldest, then
+recalled sources in recall order. Each URL gets one ID. The current URL
+is omitted from the added sources. Without any destinations, only a search
+or a quiet thought is possible. The simulator never offers the full history.
+An invalid decision stops manual input before saving that step.
+
+A visit to a recent or recalled URL restores the latest successful observation
+for that URL, including its links, without a request. A link alone or a URL
+with only failed attempts requires a fetch. Use `search` for fresh results
+even if the query appeared earlier. A cached visit still updates memory and
+mood. A quiet thought leaves the page in place without reading it again.
+
+### Live search and page reads
 
 The worker must issue one native live search with the exact query. The
 adapter reads the completed tool event from the CLI JSON stream, ignores
@@ -128,9 +158,7 @@ the worker’s final message and saves the raw results under
 `searches/<step>.json`. One sees the original titles and snippets in tool
 order with numbered, distinct HTTPS links, up to 4,000 characters and
 30 links. The reserved `https://search.invalid/?q=…` address identifies
-a search in the trace. Revisiting it runs another live search. Back
-restores the exact saved observation. Old traces retain their original
-search provider when resumed or branched.
+a search in the trace. Visiting saved results preserves their original order.
 
 Opening a page uses BrowserGym openended with an offline, temporary Chromium
 context. A separate HTTPS reader sends credential-free GET requests to
@@ -142,7 +170,7 @@ require scripts or block automated searches. Links to named sections move
 the reading window to the target before the text limit applies.
 
 Ordinary page failures produce an observation and leave the prior page and
-back stack intact. A missing, extra or rewritten tool call, malformed
+history intact. A missing, extra or rewritten tool call, malformed
 response or worker outage leaves the last saved trace intact. Resume to
 generate a fresh decision from that state. Public sites can log visits.
 
@@ -155,6 +183,12 @@ and activation travels in both directions. Events record the decision,
 any new result, changed memory indices, possible conflicts, activation,
 recall and mood. A quiet decision keeps the current page without learning
 it again. Resuming requires no network replay.
+
+New traces use version 2. Review and filtering still reconstruct the original
+states and actions for version 1 archives. To continue an old trace, use
+`--from-trace` with a fresh output directory. The branch keeps its historical
+prefix and uses search and visit for new decisions. Set `--first` to the
+first new step when reviewing or filtering that branch for training.
 
 Only pass `Trace.visible()` to the decision maker. The fixed prompt is
 available via `experiments.one.run.instructions()`. The profile and
@@ -186,7 +220,8 @@ The runner reconstructs the state just before each decision, including the
 current page, recent actions, recall, memory sources then known and mood.
 Each prompt excludes the proposed action’s result, later events, full graph,
 teacher, trace identifiers and previous ratings. The runner checks archived
-actions against the available links and history without contacting any site.
+actions against the destinations available at that step and verifies cached
+observations without contacting any site.
 
 Repeat the command with the same paths and order to resume. The manifest
 pins trace hashes, rubric, first step, schema and model. Each
@@ -228,8 +263,9 @@ The first copy of each exact sequence of visible states, decisions and
 results wins. Among distinct trajectories, the third and subsequent uses
 of the same first three words of the first generated thought go to review.
 Set `--opening-limit N` to allow N uses. Other flags include an exact
-thought repeat, a query repeated within the previous four searches
-(including revisited search URLs), and any Astra triage flag. Text matching
+thought repeat, a query repeated within the previous four searches,
+and any Astra triage flag. A visit to saved search results does not run
+another search or count toward that limit. Text matching
 normalizes Unicode, case and whitespace. These are provisional heuristics.
 Quiet thoughts, failed reads and ordinary revisits can all survive.
 

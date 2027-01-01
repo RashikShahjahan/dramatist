@@ -22,6 +22,7 @@ def normalize(text):
 
 
 def query(action, search_url):
+    """Only fresh searches count. A v2 visit to saved results never queries the provider."""
     if isinstance(action, Search):
         return action.query
     if isinstance(action, Revisit) and action.url.startswith(search_url + "?"):

@@ -33,8 +33,8 @@ PAGES = [
     Page(url=B, text="It cannot fly.", links=[Link(label="more", url=C)]),
 ]
 SEARCH = {"op": "search", "query": "red & blue? #1"}
-OPEN = {"op": "open", "link": 1}
-BACK = {"op": "back"}
+VISIT = {"op": "visit", "id": 1}
+RETURN = {"op": "visit", "id": 2}
 
 
 def simulator(*, visit=None, trace=None, embed=None):
@@ -55,7 +55,7 @@ class TestExploration(unittest.TestCase):
     def test_runner_saves_only_accepted_steps(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "trace.json"
-            args = ["run", "--output", directory]
+            args = ["run", "--stdin", "--output", directory]
             lines = '{"thought":"I wonder."}\n{"thought":"Again.","action":{"op":"back"}}\n'
             with (
                 patch("sys.argv", args),
@@ -113,7 +113,13 @@ class TestExploration(unittest.TestCase):
             '{"thought":"x","action":{"op":"think"}}',
             '{"thought":"x","action":{"op":"back","url":"x"}}',
             '{"thought":"x","action":{"op":"back"},"action":{"op":"back"}}',
-            '{"thought":"x","action":{"op":"open","link":true}}',
+            '{"thought":"x","action":{"op":"back"}}',
+            '{"thought":"x","action":{"op":"open","link":1}}',
+            '{"thought":"x","action":{"op":"revisit","url":"https://a.example.org/"}}',
+            '{"thought":"x","action":{"op":"visit","id":true}}',
+            '{"thought":"x","action":{"op":"visit","id":0}}',
+            '{"thought":"x","action":{"op":"visit","id":"1"}}',
+            '{"thought":"x","action":{"op":"visit","id":1,"url":"x"}}',
             '{"thought":"x","action":{"op":"search","query":" "}}',
             '{"thought":"x","action":{"op":"search","query":42}}',
             '{"thought":"x","action":[{"op":"back"}]}',
@@ -125,10 +131,10 @@ class TestExploration(unittest.TestCase):
                 Decision.parse(line)
 
     def test_available_actions_and_errors(self):
-        visit = Mock(side_effect=[*PAGES, Failure(url=B, error="HTTP 404")])
+        visit = Mock(side_effect=[*PAGES, Failure(url=C, error="HTTP 404")])
         session = simulator(visit=visit)
         original = session.trace
-        for action in [OPEN, BACK, {"op": "revisit", "url": A}]:
+        for action in [VISIT, RETURN]:
             with self.assertRaises(ValueError):
                 act(session, action)
         self.assertIs(session.trace, original)
@@ -137,46 +143,74 @@ class TestExploration(unittest.TestCase):
         query = urlsplit(visit.call_args.args[0]).query
         self.assertEqual(parse_qs(query), {"q": [SEARCH["query"]]})
         with self.assertRaises(ValueError):
-            act(session, {"op": "open", "link": 2})
+            act(session, RETURN)
         session.step(Decision(thought="It has a secret."))
         self.assertEqual(len(session.trace.events[-1].changes), 1)
         self.assertEqual(session.trace.current, PAGES[0])
-        act(session, OPEN)
+        act(session, VISIT)
         visit.assert_called_with(B)
-        self.assertTrue(session.trace.visible()["can_back"])
+        state = session.trace.visible()
+        self.assertNotIn("can_back", state)
+        self.assertNotIn("links", state["page"])
+        self.assertEqual(
+            state["destinations"],
+            [
+                {"id": 1, "label": "more", "url": C},
+                {"id": 2, "url": A},
+            ],
+        )
+        self.assertEqual(state["recent"][-1]["action"], {"op": "visit"})
         restored = simulator(
             visit=visit, trace=Trace.model_validate_json(session.trace.model_dump_json())
         )
-        act(restored, BACK)
+        act(restored, RETURN)
         self.assertEqual(restored.trace.current, PAGES[0])
         self.assertEqual(visit.call_count, 2)
-        with self.assertRaises(ValueError):
-            act(restored, BACK)
-        event = act(restored, {"op": "revisit", "url": B})
-        visit.assert_called_with(B)
+        # The same URL is both a link and a recent destination. It has just one ID.
+        self.assertEqual(
+            restored.trace.visible()["destinations"], [{"id": 1, "label": "more", "url": B}]
+        )
+        with self.assertRaisesRegex(ValueError, "unavailable"):
+            act(restored, RETURN)
+        self.assertEqual(act(restored, VISIT).result, PAGES[1])
+        self.assertEqual(visit.call_count, 2)
+        event = act(restored, VISIT)
+        visit.assert_called_with(C)
         self.assertEqual(event.result.error, "HTTP 404")
-        self.assertEqual(restored.trace.current, PAGES[0])
+        self.assertEqual(restored.trace.current, PAGES[1])
         self.assertEqual(restored.trace.visible()["recent"][-1]["error"], "HTTP 404")
         self.assertEqual(len(event.changes), 2)
+
+    def test_visit_retries_failure_and_ids_follow_the_current_view(self):
+        visit = Mock(side_effect=[PAGES[0], Failure(url=B, error="Unavailable"), PAGES[1]])
+        session = simulator(visit=visit)
+        act(session, SEARCH)
+        act(session, VISIT)
+        self.assertEqual(
+            session.trace.visible()["destinations"], [{"id": 1, "label": "more", "url": B}]
+        )
+        self.assertEqual(act(session, VISIT).result, PAGES[1])
+        self.assertEqual(visit.call_count, 3)
+        self.assertEqual(session.trace.visible()["destinations"][0]["url"], C)
 
     def test_hidden_archive_does_not_grant_revisit(self):
         visit = Mock(side_effect=PAGES)
         session = simulator(visit=visit)
         act(session, SEARCH)
-        act(session, OPEN)
+        act(session, VISIT)
         for _ in range(5):
             session.step(Decision(thought="I wonder."))
         self.assertNotIn(A, json.dumps(session.trace.visible()["recent"]))
         self.assertIn(A, json.dumps(session.trace.visible()["recalled"]))
         with self.assertRaisesRegex(ValueError, "disabled"):
-            simulator(trace=session.trace).step(
-                Decision(thought="Again.", action={"op": "revisit", "url": A})
-            )
+            simulator(trace=session.trace).step(Decision(thought="Again.", action=RETURN))
+        self.assertEqual(session.trace.visible()["destinations"][1], {"id": 2, "url": A})
+        self.assertEqual(act(simulator(trace=session.trace, visit=visit), RETURN).result, PAGES[0])
         hidden = session.trace.graph.model_copy(update={"recalled": ()})
         session.trace = session.trace.model_copy(update={"graph": hidden})
         self.assertNotIn(A, json.dumps(session.trace.visible()))
         with self.assertRaisesRegex(ValueError, "unavailable"):
-            act(session, {"op": "revisit", "url": A})
+            act(session, RETURN)
         self.assertEqual(visit.call_count, 2)
 
     def test_restart_reproduces_uninterrupted_sampling(self):

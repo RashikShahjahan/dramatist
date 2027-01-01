@@ -48,8 +48,9 @@ the next thought begins. There is no `think` action or placeholder token.
 ## Discovering the world
 
 One is text-only. It learns about the world by reading search results and
-webpages. It can search in its own words, follow links, revisit URLs, and
-go back. Access is read-only. It has no way to address anyone outside.
+webpages. It can search in its own words, follow a link or return to a
+destination from recent experience or recall. Access is read-only. It has
+no way to address anyone outside.
 
 An unfamiliar word in a search result can send it off in a new direction.
 It might read that a bird sings, wonder what singing means, and look for
@@ -158,15 +159,26 @@ transcript published as page text is readable like any other passage.
 Neither the teacher nor the student gets screenshots or generated media
 descriptions.
 
-Dramatist exposes only four operations through a small adapter over
+Dramatist exposes two operations through a small adapter over
 [BrowserGym navigation](https://browsergym.readthedocs.io/latest/core/action_space.html).
 
 | Operation | What the adapter does |
 | --- | --- |
 | `search(query)` | Show native results for the exact query. |
-| `open(link)` | Follow a link from the current observation. |
-| `revisit(url)` | Return to a URL available in recent context or recalled memory. |
-| `back()` | Return to the previous page in browser history. |
+| `visit(id)` | Follow a link or return to a destination from recent experience or recall. |
+
+Each step has its own numbered list of destinations. Start with the current
+links, then add recent result URLs and recalled sources, merging duplicates.
+The model chooses a number from this list. It never supplies a URL or sees
+the browser history. A recent or recalled destination restores its latest
+successful observation if available, including saved search results. A new
+link loads through the read-only browser. A fresh search always uses the
+search worker.
+
+A return is a behaviour we can measure from the trace. Count a successful
+visit to a previously read URL after leaving it. Track returns to search
+results separately from returns to web pages. The model does not need a
+separate action for either case.
 
 Use an isolated browser without personal credentials. Enforce read-only
 access in the adapter and browser network policy. Block form submissions,
@@ -175,9 +187,10 @@ observations. Keep browser chat, task metadata, and elapsed time hidden.
 
 ### SFT data generation
 
-Generate short sequences of thoughts and optional web actions, called
-trajectories. The first test is whether One can follow an idea for several
-thoughts without a new observation, make an association, and decide for
+Generate trajectories of **50 thoughts by default**, including any supplied
+opening or saved prefix. Each thought can have one optional web action.
+The first test is whether One can follow an idea for several thoughts
+without a new observation, make an association, and decide for
 itself whether to explore further.
 
 Start with GPT-6.2 Sol as the teacher, GPT-6.3 Astra as the independent
@@ -217,7 +230,8 @@ dynamics afterward. Everywhere else, let the simulator determine mood.
 
 1. Give Sol a fixed description of the temperament, private voice,
    capabilities, and knowledge boundaries. Supply only the recent thoughts,
-   current web observation, recalled memories with origins, and mood.
+   current web observation, available destinations, recalled memories with
+   origins, and mood.
    Hide the sampling category, full graph, observer history, and future
    observations.
 2. Generate one complete thought followed by at most one web action.
@@ -225,8 +239,8 @@ dynamics afterward. Everywhere else, let the simulator determine mood.
    for searches, no required conclusion, and no prompt to perform a
    particular behaviour.
 3. Validate the action against the visible state before executing it.
-   Only step BrowserGym if there is an action. Record the exact result or
-   error and its source URL when available.
+   Resolve a visit against this step’s destination list. Record the exact
+   observation or error and its source URL for both fresh and cached reads.
 4. Run the mechanical subconscious on the thought and any new observation.
    Record the resulting memory, activation, and mood changes. Supply the
    updated state before the next thought, even when the browser stayed idle.
@@ -244,8 +258,8 @@ is a separate generation with a subconscious update between rows.
 #### Filter and review
 
 The [offline filter](../experiments/one/README.md#filter-trajectories-offline)
-checks for malformed output, actions without thoughts, unavailable links
-or memory references, repeated search loops, duplicate trajectories and
+checks for malformed output, actions without thoughts, unavailable destination
+IDs or memory references, repeated search loops, duplicate trajectories and
 overused openings. It flags repetition for review so a deliberate revisit
 can survive. It can combine those flags with saved Astra reviews and human
 verdicts, then reconstruct the candidate prefix before the first unresolved
@@ -292,8 +306,8 @@ explicitly so the student can learn when to stop without browsing.
 
 | Treatment | Fields |
 | --- | --- |
-| Input only | Recent context, observations, recalled memories and origins, valence and arousal |
-| Supervised targets | New thought, any inference or invention tag, optional action and arguments, termination tokens |
+| Input only | Recent context, observations, current destination IDs and URLs, recalled memories and origins, valence and arousal |
+| Supervised targets | New thought, any inference or invention tag, optional search query or visit ID with its action, termination tokens |
 | Excluded | Teacher instructions, review notes, scores, sampling labels, full graph, observer archive |
 
 #### Pilot and scale
@@ -323,13 +337,23 @@ Across all 570 B decisions the rule flagged eight. All B decisions received
 ranking signal on this sample. Prioritize human review of B decisions with
 subtle unsupported assumptions, ambiguous embodiment and incorrect attribution.
 
-| Planned run | Trajectories | Mean thoughts per trajectory | Total thoughts | Estimated supervised tokens |
-| --- | ---: | ---: | ---: | ---: |
-| Pilot | 300 | 16 | 4,800 | 200K–300K |
-| Production | 20,000 | 24 | 480,000 | 20M–30M |
+In a separate length comparison, 50 Sol B trajectories continued from 20
+to 50 thoughts under the original navigation format. Successful returns
+to previously read web pages rose from 9 in 970 generated decisions to
+50 in the next 1,500. Of those later returns, 46 used ordinary links.
+These counts precede quality review and the switch to two actions.
 
-These estimates precede filtering. Measure acceptance by category, actual
-token yield, throughput, and cost. Train a pilot checkpoint and evaluate it
+| Planning scenario | Trajectories | Thoughts per trajectory | Total thoughts | Estimated supervised tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Pilot | 300 | 50 | 15,000 | ~585K |
+| Production | 20,000 | 50 | 1,000,000 | ~39M |
+
+These scenarios keep the original trajectory counts for comparison.
+They assume full, unseeded trajectories and about 39 supervised tokens
+per decision from the earlier Sol B sample, before filtering or splits.
+Exclude supplied seeds and shared prefixes from the training count.
+Measure acceptance by category, token yield with the new action format,
+throughput and cost. Train a pilot checkpoint and evaluate it
 on held-out states for unsupported knowledge, independent thought, memory
 use, mood sensitivity, and repetitive browsing. Use those results to decide
 whether to scale. Evaluate knowledge leakage explicitly because the base

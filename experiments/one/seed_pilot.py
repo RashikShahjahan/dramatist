@@ -19,7 +19,7 @@ from dramatist.simulation.episodic import Subconscious
 from dramatist.simulation.exploration import Decision, Exploration, Trace
 
 from .generate import sol, teacher_prompt
-from .run import instructions, start
+from .run import DEFAULT_STEPS, instructions, start
 from .search import results_page, search
 
 FAMILIES = [
@@ -164,7 +164,7 @@ def open_page(url):
         browser.close()
 
 
-async def trajectory(root, i, j, opening, teacher, mind, browsers, searches):
+async def trajectory(root, i, j, opening, teacher, mind, browsers, searches, steps=DEFAULT_STEPS):
     folder = root / f"candidate-{i:02d}" / f"run-{j}"
     (folder / "samples").mkdir(parents=True, exist_ok=True)
     prompt = teacher_prompt(instructions(), True)
@@ -196,7 +196,7 @@ async def trajectory(root, i, j, opening, teacher, mind, browsers, searches):
         return browsers.submit(open_page, url).result()
 
     session = Exploration(trace, subconscious=mind, visit=visit)
-    for step in range(len(trace.events) + 1, 21):
+    for step in range(len(trace.events) + 1, steps + 1):
         if shutil.disk_usage(root).free < 180 * 1024**2:
             raise RuntimeError("Insufficient disk space for trajectory checkpoints")
         decision = (
@@ -216,7 +216,7 @@ async def trajectory(root, i, j, opening, teacher, mind, browsers, searches):
     print(folder, flush=True)
 
 
-async def pilot(root, seeds):
+async def pilot(root, seeds, steps=DEFAULT_STEPS):
     import tinker
 
     service = tinker.ServiceClient()
@@ -229,7 +229,7 @@ async def pilot(root, seeds):
     ):
         results = await asyncio.gather(
             *(
-                trajectory(root, i, j, seed, teacher, mind, browsers, searches)
+                trajectory(root, i, j, seed, teacher, mind, browsers, searches, steps)
                 for j in range(1, 6)
                 for i, (_, seed) in enumerate(seeds, 1)
             ),
@@ -250,10 +250,18 @@ def main():
         nargs=len(FAMILIES),
         help="One option number per family in the printed order. Starts 50 live runs.",
     )
+    parser.add_argument(
+        "--steps",
+        type=int,
+        default=DEFAULT_STEPS,
+        help="Total thoughts per trajectory including the seed (default: %(default)s)",
+    )
     args = parser.parse_args()
+    if args.steps < 1:
+        parser.error("--steps must be positive")
     batch = options(args.output)
     if args.select:
-        asyncio.run(pilot(args.output, select(args.output, batch, args.select)))
+        asyncio.run(pilot(args.output, select(args.output, batch, args.select), args.steps))
     else:
         for family in FAMILIES:
             print(family)

@@ -53,7 +53,7 @@ class TestGeneration(unittest.TestCase):
         session = simulator(visit=visit)
         answers = [
             "oops",
-            '{"thought":"Bad.","action":{"op":"open","link":1}}',
+            '{"thought":"Bad.","action":{"op":"visit","id":1}}',
             '{"thought":"What flies?","action":{"op":"search","query":"flight"}}',
             '{"thought":"I wonder."}',
         ]
@@ -77,7 +77,7 @@ class TestGeneration(unittest.TestCase):
         self.assertIs(session.trace, before)
         self.assertEqual(teacher.call_count, 3)
 
-    def test_twenty_steps_resume_and_branch(self):
+    def test_default_fifty_steps_resume_and_branch(self):
         def drive(folder, *args):
             with patch("sys.argv", ["one", "--output", str(folder), *args]):
                 main()
@@ -96,19 +96,19 @@ class TestGeneration(unittest.TestCase):
             ) as teacher,
         ):
             folder = Path(tmp)
-            trace = drive(folder, "--steps", "20")
-            self.assertEqual(len(trace.events), 20)
+            trace = drive(folder)
+            self.assertEqual(len(trace.events), 50)
             first = teacher.call_args_list[0].args[0]
             self.assertEqual(
                 json.loads(first.split("State JSON\n")[1]), simulator().trace.visible()
             )
-            drive(folder, "--resume", "--steps", "20")
-            self.assertEqual(teacher.call_count, 20)
+            drive(folder, "--resume")
+            self.assertEqual(teacher.call_count, 50)
             source = folder / "trace.json"
             saved = source.read_bytes()
-            branch = drive(folder / "next", "--from-trace", str(source), "--steps", "21")
+            branch = drive(folder / "next", "--from-trace", str(source), "--steps", "51")
             self.assertEqual(branch.events[:-1], trace.events)
             self.assertEqual(source.read_bytes(), saved)
-            self.assertEqual(drive(folder, "--resume", "--steps", "21"), branch)
+            self.assertEqual(drive(folder, "--resume", "--steps", "51"), branch)
             with self.assertRaises(SystemExit):
-                drive(folder, "--resume", "--steps", "22", "--web")
+                drive(folder, "--resume", "--steps", "52", "--web")

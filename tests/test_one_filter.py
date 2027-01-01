@@ -10,7 +10,7 @@ from dramatist.simulation.browsing import Failure, Page
 from dramatist.simulation.exploration import Decision, Trace
 from experiments.one import review
 from experiments.one.filter import screen
-from tests.test_one import OPEN, PAGES, SEARCH, A, B, act, simulator
+from tests.test_one import PAGES, SEARCH, VISIT, A, B, act, simulator
 from tests.test_one_review import answer
 
 
@@ -59,7 +59,7 @@ class TestOneFilter(unittest.TestCase):
             if kind == "missing":
                 del event["decision"]["thought"]
             if kind == "link":
-                event["decision"]["action"] = OPEN
+                event["decision"]["action"] = VISIT
             if kind == "recall":
                 event["recalled"] = [2]
             if kind == "edge":
@@ -105,18 +105,27 @@ class TestOneFilter(unittest.TestCase):
         self.assertEqual(self.prefix(kept), session.trace)
         self.assertEqual(path.read_bytes(), saved)
 
-    def test_quiet_failure_revisit_and_alternating_loop(self):
+    def test_quiet_failure_and_alternating_search_loop(self):
         session = simulator(visit=lambda url: Failure(url=url, error="Unavailable"))
         act(session, SEARCH, "Anything here?")
         session.step(Decision(thought="Maybe later."))
-        url = session.trace.events[0].result.url
         act(session, {"op": "search", "query": "other"}, "Something else.")
-        act(session, {"op": "revisit", "url": url}, "Try that first one.")
+        act(session, SEARCH, "Try that first one.")
         session.step(Decision(thought="  MAYBE later."))
         report = screen([self.write(session.trace)], self.out)
         self.assertEqual(report["counts"]["candidate"], 3)
         self.assertEqual(report["flags"], {"repeated_search": 1, "repeated_thought": 1})
         self.assertEqual([item["step"] for item in self.queue()], [4, 5])
+
+    def test_cached_results_are_not_a_new_search(self):
+        session = simulator(visit=Mock(side_effect=PAGES))
+        act(session, SEARCH, "Look for something.")
+        act(session, VISIT, "What is on this page?")
+        act(session, {"op": "visit", "id": 2}, "What was the first result?")
+        report = screen([self.write(session.trace)], self.out)
+        self.assertEqual(report["counts"]["candidate"], 3)
+        self.assertEqual(report["flags"], {})
+        self.assertEqual(self.prefix(self.out), session.trace)
 
     def test_unique_trajectories_and_generated_openings_only(self):
         paths = []

@@ -6,9 +6,9 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from dramatist.simulation.browsing import Failure, Page
-from dramatist.simulation.exploration import Decision
+from dramatist.simulation.exploration import Decision, Trace
 from experiments.one import review
-from tests.test_one import BACK, OPEN, PAGES, SEARCH, A, B, act, simulator
+from tests.test_one import PAGES, SEARCH, VISIT, A, B, act, simulator
 
 
 def answer():
@@ -25,7 +25,7 @@ def answer():
 
 
 class TestDecisionReview(unittest.TestCase):
-    def test_rebuild_exact_views_including_source_growth_back_and_failure(self):
+    def test_rebuild_exact_views_including_source_growth_cached_visit_and_failure(self):
         # Identical observations acquire another source. The second URL must not
         # appear in the earlier memory, even when reviewing the final trace.
         pages = [
@@ -36,7 +36,7 @@ class TestDecisionReview(unittest.TestCase):
         ]
         session = simulator(visit=Mock(side_effect=pages))
         inputs = []
-        for k, action in enumerate([SEARCH, SEARCH, BACK, SEARCH, None, SEARCH, None]):
+        for k, action in enumerate([SEARCH, SEARCH, VISIT, SEARCH, None, SEARCH, None]):
             inputs.append(session.trace.visible())
             if action:
                 act(session, action, f"question {k}")
@@ -59,10 +59,41 @@ class TestDecisionReview(unittest.TestCase):
                 body, {"state": state, "decision": d.model_dump(mode="json", exclude_none=True)}
             )
 
+    def test_replay_checks_cached_observation_and_recovers_v1_branch(self):
+        session = simulator(visit=Mock(side_effect=PAGES))
+        act(session, SEARCH)
+        act(session, VISIT)
+        act(session, {"op": "visit", "id": 2})
+        data = session.trace.model_dump(mode="json", exclude_none=True)
+        data["events"][-1]["result"]["links"] = []
+        with self.assertRaisesRegex(ValueError, "saved page"):
+            list(review.snapshots(Trace.model_validate(data)))
+
+        # A historical back action popped the history instead of appending a new visit.
+        data = session.trace.model_dump(mode="json", exclude_none=True)
+        data["version"] = 1
+        data["events"][1]["decision"]["action"] = {"op": "open", "link": 1}
+        data["events"][2]["decision"]["action"] = {"op": "back"}
+        data["history"] = [0]
+        archive = Trace.model_validate(data)
+        old = list(review.decisions(archive))
+        self.assertTrue(old[2][0]["can_back"])
+        self.assertNotIn("destinations", old[2][0])
+        branch = simulator(trace=archive, visit=Mock(side_effect=AssertionError))
+        self.assertEqual(branch.trace.legacy_steps, 3)
+        self.assertNotIn("can_back", branch.trace.visible())
+        self.assertEqual(act(branch, VISIT).result, PAGES[1])
+        resumed = Trace.model_validate_json(branch.trace.model_dump_json())
+        samples = list(review.decisions(resumed))
+        self.assertEqual(samples[:3], old)
+        self.assertEqual(samples[3][0]["destinations"][0]["url"], B)
+        self.assertEqual(samples[3][1].action.op, "visit")
+        self.assertEqual(archive.version, 1)
+
     def test_illegal_links_bad_history_and_future_recall_fail(self):
         session = simulator(visit=Mock(side_effect=PAGES))
         act(session, SEARCH)
-        act(session, OPEN)
+        act(session, VISIT)
         trace = session.trace
         a, b = trace.events
         for bad in [
@@ -78,7 +109,7 @@ class TestDecisionReview(unittest.TestCase):
         session = simulator(visit=Mock(side_effect=PAGES))
         act(session, SEARCH)
         before = list(review.decisions(session.trace))
-        act(session, OPEN)
+        act(session, VISIT)
         self.assertEqual(before, list(review.decisions(session.trace))[:1])
         self.assertEqual(set(before[0][0]), {"mood", "recalled", "recent"})
 
@@ -101,7 +132,7 @@ class TestDecisionReview(unittest.TestCase):
     def test_resume_and_pin(self):
         session = simulator(visit=Mock(side_effect=PAGES))
         act(session, SEARCH)
-        act(session, OPEN)
+        act(session, VISIT)
         with tempfile.TemporaryDirectory() as tmp, patch("sys.stdout", io.StringIO()):
             root = Path(tmp)
             path = root / "saved.json"
@@ -138,7 +169,7 @@ class TestDecisionReview(unittest.TestCase):
     def test_only_completed_reviews_publish_flags(self):
         session = simulator(visit=Mock(side_effect=PAGES))
         act(session, SEARCH)
-        act(session, OPEN)
+        act(session, VISIT)
         with (
             tempfile.TemporaryDirectory() as tmp,
             patch("sys.stdout", io.StringIO()),

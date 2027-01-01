@@ -36,7 +36,7 @@ class TestSeedPilot(unittest.IsolatedAsyncioTestCase):
         teacher.sample = AsyncMock(
             side_effect=[
                 {"raw": "not json"},
-                {"raw": '{"thought":"Try","action":{"op":"open","link":1}}'},
+                {"raw": '{"thought":"Try","action":{"op":"visit","id":1}}'},
                 {"raw": '{"thought":"What else?"}'},
             ]
         )
@@ -62,7 +62,7 @@ class TestSeedPilot(unittest.IsolatedAsyncioTestCase):
         teacher.sample = AsyncMock(
             side_effect=[
                 {"raw": '{"thought":"Find a story.","action":{"op":"search","query":"a story"}}'},
-                *[{"raw": '{"thought":"What next?"}'}] * 18,
+                *[{"raw": '{"thought":"What next?"}'}] * 48,
             ]
         )
         folder = self.root / "candidate-01/run-1"
@@ -82,11 +82,11 @@ class TestSeedPilot(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(json.loads((folder / "trace.json").read_text())["events"]), 1)
             await pilot.trajectory(*args)
             await pilot.trajectory(*args)
-            self.assertEqual(teacher.sample.await_count, 19)
+            self.assertEqual(teacher.sample.await_count, 49)
             self.assertEqual(search.call_count, 5)
             self.assertTrue(all(c == search.call_args for c in search.call_args_list))
             trace = Trace.model_validate_json((folder / "trace.json").read_text())
-            self.assertEqual(len(trace.events), 20)
+            self.assertEqual(len(trace.events), 50)
             self.assertEqual(trace.events[0].decision, Decision(thought="A story."))
             self.assertEqual(trace.events[1].result, PAGES[0])
             self.assertEqual(
