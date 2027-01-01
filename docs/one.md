@@ -175,6 +175,12 @@ successful observation if available, including saved search results. A new
 link loads through the read-only browser. A fresh search always uses the
 search worker.
 
+Each available destination shows its outstanding failure count and last
+error if a previous read failed. The simulator tracks the exact requested
+URL across the trajectory, independently of recent thoughts and sampled
+recall. Earlier failures never grant access to a hidden destination.
+One can still retry, and a successful read clears the warning.
+
 A return is a behaviour we can measure from the trace. Count a successful
 visit to a previously read URL after leaving it. Track returns to search
 results separately from returns to web pages. The model does not need a

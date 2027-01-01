@@ -55,6 +55,7 @@ def main():
         trace = Trace.model_validate_json(path.read_text())
         if trace.version == 1:
             parser.error("Use --from-trace with a new output directory to continue a v1 trace.")
+        trace = trace.branch()
     else:
         if path.exists():
             parser.error("Trace already exists. Use --resume or another directory.")

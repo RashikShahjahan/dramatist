@@ -187,11 +187,59 @@ class TestExploration(unittest.TestCase):
         act(session, SEARCH)
         act(session, VISIT)
         self.assertEqual(
-            session.trace.visible()["destinations"], [{"id": 1, "label": "more", "url": B}]
+            session.trace.visible()["destinations"],
+            [{"id": 1, "label": "more", "url": B, "failure_count": 1, "last_error": "Unavailable"}],
         )
         self.assertEqual(act(session, VISIT).result, PAGES[1])
         self.assertEqual(visit.call_count, 3)
         self.assertEqual(session.trace.visible()["destinations"][0]["url"], C)
+        self.assertEqual(session.trace.failures, {})
+
+    def test_failed_link_survives_recent_window_and_restart_without_granting_access(self):
+        visit = Mock(
+            side_effect=[
+                PAGES[0],
+                Failure(url=B, error="HTTP 403"),
+                Failure(url=B, error="Network error"),
+                Page(url=C, text="Elsewhere"),
+                PAGES[0],
+            ]
+        )
+        session = simulator(visit=visit)
+        act(session, SEARCH)
+        act(session, VISIT)
+        for i in range(4):
+            session.step(Decision(thought=f"Another thought {i}"))
+        archive = Trace.model_validate_json(session.trace.model_dump_json())
+        session = simulator(visit=visit, trace=archive)
+        self.assertNotIn(B, json.dumps(session.trace.visible()["recent"]))
+        self.assertEqual(session.trace.destinations()[0]["last_error"], "HTTP 403")
+        act(session, VISIT)
+        self.assertEqual(session.trace.failures, {B: (2, "Network error")})
+        self.assertEqual(archive.failures, {B: (1, "HTTP 403")})
+        act(session, SEARCH)
+        # B now appears through recent experience, without a link on C.
+        self.assertEqual(
+            session.trace.destinations()[0],
+            {
+                "id": 1,
+                "url": B,
+                "failure_count": 2,
+                "last_error": "Network error",
+            },
+        )
+        for i in range(4):
+            session.step(Decision(thought=f"Thinking elsewhere {i}"))
+        hidden = session.trace.model_copy(
+            update={"graph": session.trace.graph.model_copy(update={"recalled": ()})}
+        )
+        self.assertNotIn(B, json.dumps(hidden.visible()))
+        self.assertNotIn("destinations", hidden.visible())
+        with self.assertRaisesRegex(ValueError, "unavailable"):
+            hidden.resolve(Decision(thought="Try again", action=VISIT).action)
+        act(session, SEARCH)
+        self.assertEqual(session.trace.destinations()[0]["failure_count"], 2)
+        self.assertEqual(session.trace.destinations()[0]["last_error"], "Network error")
 
     def test_hidden_archive_does_not_grant_revisit(self):
         visit = Mock(side_effect=PAGES)

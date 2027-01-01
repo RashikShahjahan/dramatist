@@ -150,6 +150,20 @@ with only failed attempts requires a fetch. Use `search` for fresh results
 even if the query appeared earlier. A cached visit still updates memory and
 mood. A quiet thought leaves the page in place without reading it again.
 
+If a destination failed earlier in the same trajectory, its entry includes
+the number of failed attempts since the last success and the latest error.
+
+```json
+{"id":1,"label":"More words","url":"https://example.org/words","failure_count":2,"last_error":"HTTP 403"}
+```
+
+This warning stays with the exact URL originally selected, even after a
+redirect or a change of destination ID. It survives quiet steps, page
+changes, resume and branching. It appears only when the URL would already
+be available. A retry is still allowed. Success clears the warning.
+Separate trajectories keep independent records. The offline filter's
+identical-error rule is unchanged.
+
 ### Live search and page reads
 
 The worker must issue one native live search with the exact query. The
@@ -184,11 +198,12 @@ any new result, changed memory indices, possible conflicts, activation,
 recall and mood. A quiet decision keeps the current page without learning
 it again. Resuming requires no network replay.
 
-New traces use version 2. The filter reconstructs the original
-states and actions for version 1 archives. To continue an old trace, use
-`--from-trace` with a fresh output directory. The branch keeps its historical
-prefix and uses search and visit for new decisions. Set `--first` to the
-first new step when filtering that branch for training.
+New traces use version 3. Replay reconstructs the original inputs for
+version 1 and 2 archives without adding warnings to historical decisions.
+Use `--from-trace` with a fresh output directory to continue either version.
+Version 2 also supports `--resume`. The simulator rebuilds failure counts
+from the saved prefix offline and shows them from the first new decision.
+Set `--first` to that step when filtering the branch for training.
 
 Only pass `Trace.visible()` to the decision maker. The fixed prompt is
 available via `experiments.one.run.instructions()`. The profile and
