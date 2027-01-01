@@ -211,8 +211,6 @@ def reply(model, name, request):
 
 
 def run(root, spec, rows):
-    from .audit_inkling import ROLE_ERROR
-
     name = "zero-275m-sft-e3"
     checkpoint = catalog()[name]
     if (
@@ -241,7 +239,7 @@ def run(root, spec, rows):
                 continue
             lines = read_json(path)
             if set(lines) != set(keys) or any(
-                not isinstance(v, str) or not v.strip() or ROLE_ERROR.search(v)
+                not isinstance(v, str) or not v.strip() or audit.ROLE_ERROR.search(v)
                 for v in lines.values()
             ):
                 raise ValueError(f"Invalid visitor output in {path}")

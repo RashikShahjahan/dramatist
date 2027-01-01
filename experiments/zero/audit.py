@@ -16,6 +16,15 @@ from dramatist.simulation.personas import PERSONA_REVISION, evaluation_pool, loa
 from . import audit_facts
 from . import audit_registry as registry
 
+# Catch explicit self-identification and scripted exchanges, while allowing
+# questions about Zero and references to him in the second person.
+ROLE_ERROR = re.compile(
+    r"^\s*(?:zero|visitor|assistant|user)\s*:|"
+    r"(?:^|[.!?]\s+)(?:i(?:['’]m| am) (?:zero(?=[.,!?]|$)|(?:a |the )?man in (?:a|the|this) box\b)"
+    r"|my name is zero\b|i (?:live|sit) in (?:the|this) box\b)",
+    re.IGNORECASE | re.MULTILINE,
+)
+
 SIZES = ("275m", "450m", "810m")
 ORIGINAL = {
     "backend": "modal",

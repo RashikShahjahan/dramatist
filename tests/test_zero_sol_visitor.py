@@ -12,7 +12,6 @@ from dramatist.common.records import save
 from experiments.zero import audit
 
 
-@unittest.skipUnless(find_spec("petri_bloom"), "requires audit extras")
 class SolVisitorTests(unittest.TestCase):
     def setUp(self):
         from experiments.zero import sol_visitor
@@ -42,6 +41,7 @@ class SolVisitorTests(unittest.TestCase):
                 self.folder, self.key, self.row, "Visitor prompt", 2, self.generate
             )
 
+    @unittest.skipUnless(find_spec("petri_bloom"), "requires audit extras")
     def test_resume_without_replaying_or_leaking_private_data(self):
         first = Mock(thread="one")
         first.message.side_effect = [
@@ -86,6 +86,8 @@ class SolVisitorTests(unittest.TestCase):
     def test_invalid_dialogue(self):
         for invalid in ("  ", None, "Complete.", "DONE!", "completed", *self.sol.STOPS):
             self.assertFalse(self.sol.usable(invalid))
+        self.assertFalse(self.sol.usable("I am Zero."))
+        self.assertTrue(self.sol.usable("Are you the man in the box?"))
         self.assertTrue(self.sol.usable("Done with work for today."))
 
     def test_refuse_unexpected_model(self):

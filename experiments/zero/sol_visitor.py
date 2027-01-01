@@ -20,7 +20,6 @@ from dramatist.common.profiles import ROOT, read_json
 
 from . import audit
 from . import optimize_visitor as trials
-from .audit_inkling import ROLE_ERROR
 from .luna_visitor import reply, target_request
 
 TARGET = "zero-275m-sft-e3"
@@ -157,7 +156,7 @@ def usable(text):
         isinstance(text, str)
         and bool(text.strip())
         and text.strip().lower().strip(".!") not in ("done", "complete", "completed")
-        and not ROLE_ERROR.search(text)
+        and not audit.ROLE_ERROR.search(text)
         and not any(stop in text for stop in STOPS)
     )
 

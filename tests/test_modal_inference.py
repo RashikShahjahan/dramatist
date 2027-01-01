@@ -11,7 +11,7 @@ from dramatist.chat.catalog import discover
 from dramatist.chat.torch_inference import generate_updates
 from dramatist.chat.zero import EXPORTS
 from dramatist.chat.zero_weights import link_local, resolve
-from dramatist.cli.playground import Playground
+from dramatist.cli.playground import Playground, lineup
 
 IDS = ["zero-275m-rl", "zero-450m-rl", "zero-810m-inkling-rl"]
 
@@ -47,16 +47,18 @@ class ModalInferenceTests(unittest.TestCase):
         self.assertEqual(load.call_count, 3)
 
     def test_playground_streams_one_private_call_for_the_whole_comparison(self):
+        catalog = lineup(Path("runs"), modal=True)
+        hosted = [key for key, entry in catalog.items() if entry.stage == "sft"]
+        self.assertEqual(len(hosted), 3)
         worker = Mock()
-        event = {key: {"text": "Zero", "finish": "stop"} for key in IDS}
+        event = {key: {"text": "Zero", "finish": "stop"} for key in hosted}
         worker.remote_gen.return_value = iter([event])
         handler = Playground.__new__(Playground)
         handler.wfile = io.BytesIO()
-        handler.server = SimpleNamespace(catalog=EXPORTS, modal_worker=worker)
-        with patch.dict("sys.modules", modal=Mock()):
-            handler.stream(request())
-            handler.stream(request(seed=-1))
-        worker.remote_gen.assert_called_once_with(request())
+        handler.server = SimpleNamespace(catalog=catalog, models={}, modal_worker=worker)
+        handler.stream(request(models=hosted))
+        handler.stream(request(models=hosted, seed=-1))
+        worker.remote_gen.assert_called_once_with(request(models=hosted, target="all"))
         good, bad = map(json.loads, handler.wfile.getvalue().splitlines())
         self.assertEqual(good, event)
         self.assertIn("error", bad)

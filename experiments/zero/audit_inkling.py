@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import re
 
 from inspect_ai.model import ModelAPI, ModelOutput, get_model, modelapi
 from inspect_ai.tool import ToolCall
@@ -11,7 +10,7 @@ from inspect_petri.target import controller
 from dramatist.chat.comparison import STOPS
 from dramatist.rl.inkling import MODEL, _Renderer
 
-from .audit import fingerprint
+from .audit import ROLE_ERROR, fingerprint
 
 
 def visitor_messages(system, state):
@@ -30,16 +29,6 @@ def visitor_messages(system, state):
             for m in history
         ],
     ]
-
-
-# Catch explicit self-identification and scripted exchanges, while allowing
-# questions about Zero and references to him in the second person.
-ROLE_ERROR = re.compile(
-    r"^\s*(?:zero|visitor|assistant|user)\s*:|"
-    r"(?:^|[.!?]\s+)(?:i(?:['’]m| am) (?:zero(?=[.,!?]|$)|(?:a |the )?man in (?:a|the|this) box\b)"
-    r"|my name is zero\b|i (?:live|sit) in (?:the|this) box\b)",
-    re.IGNORECASE | re.MULTILINE,
-)
 
 
 def visitor_model():
