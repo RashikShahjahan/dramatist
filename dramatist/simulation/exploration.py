@@ -81,16 +81,19 @@ class Trace(Record):
             state["can_back"] = len(self.history) > 1
         return state
 
-    def navigate(self, action, visit):
+    def resolve(self, action):
         state = self.visible()
         available = {item["url"] for item in state["recent"] if "url" in item}
         available.update(url for memory in state["recalled"] for url in memory["sources"])
         if self.current:
             available.add(self.current.url)
         previous = self.events[self.history[-2]].result if len(self.history) > 1 else None
-        url = destination(action, self.settings.search_url, self.current, available, previous)
+        return destination(action, self.settings.search_url, self.current, available, previous)
+
+    def navigate(self, action, visit):
+        url = self.resolve(action)
         if isinstance(action, Back):
-            return previous, self.history[:-1]
+            return self.events[self.history[-2]].result, self.history[:-1]
         if visit is None:
             raise ValueError("Web access is disabled")
         result = visit(url)

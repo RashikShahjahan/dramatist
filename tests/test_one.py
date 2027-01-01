@@ -15,6 +15,7 @@ from dramatist.simulation.browsing import (
     Failure,
     Link,
     Page,
+    SearchUnavailable,
     check_url,
     fetch,
     public_address,
@@ -268,6 +269,39 @@ class TestSubconscious(unittest.TestCase):
 
 
 class TestReadOnly(unittest.TestCase):
+    @unittest.skipUnless(find_spec("urllib3"), "requires One extra")
+    def test_challenge_stops_before_memory_or_history_change(self):
+        with (
+            patch("dramatist.simulation.browsing.public_address", return_value="8.8.8.8"),
+            patch("urllib3.HTTPSConnectionPool") as pool,
+        ):
+            send = pool.return_value.__enter__.return_value.urlopen
+            response = send.return_value.__enter__.return_value
+            response.headers = {"Content-Type": "text/html"}
+            response.read.return_value = b'<form id="challenge-form">Verification</form>'
+            # Saved live traces can still contain the old search provider.
+            trace = start()
+            settings = trace.settings.model_copy(
+                update={"search_url": "https://lite.duckduckgo.com/lite/"}
+            )
+            session = simulator(
+                visit=BrowserGym.__new__(BrowserGym).visit,
+                trace=trace.model_copy(update={"settings": settings}),
+            )
+            original = session.trace
+            for status in (202, 200):
+                response.status = status
+                with self.assertRaisesRegex(SearchUnavailable, "human verification"):
+                    act(session, SEARCH)
+                self.assertIs(session.trace, original)
+            response.status = 202
+            response.read.return_value = b""
+            with self.assertRaisesRegex(SearchUnavailable, "search unavailable"):
+                act(session, SEARCH)
+            self.assertEqual(send.call_count, 3)
+            with self.assertRaisesRegex(ValueError, "HTTP 202"):
+                fetch(A)
+
     def test_addresses(self):
         for url in [
             "file:///x",
@@ -364,3 +398,9 @@ class TestReadOnly(unittest.TestCase):
             self.assertEqual(browser.env.unwrapped.page.locator("form").count(), 0)
             with self.assertRaises(ValueError):
                 browser._navigation("page.goto('https://example.org')")
+        body = b"<main><p>" + b"x" * 5000 + b'</p><h2 id="note">Footnote</h2>Source</main>'
+        with patch("dramatist.simulation.browsing.fetch", side_effect=lambda url: (url, body)):
+            self.assertEqual(browser.visit(A).text, "x" * 4000)
+            note = browser.visit(A + "#note")
+            self.assertEqual(note.url, A + "#note")
+            self.assertEqual(note.text, "Footnote\nSource")

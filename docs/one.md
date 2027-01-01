@@ -148,7 +148,10 @@ Use [BrowserGym](https://github.com/ServiceNow/BrowserGym) in
 Start on a blank page with no goal or user message. Keep the initial
 browser observation out of the first thought. One chooses its first query.
 
-BrowserGym runs the browser. During generation, review, training, and live
+For live search, a separate Sol worker receives only One’s query. The adapter
+takes the ordered titles, snippets and URLs from the native search event
+and discards the worker’s answer. The teacher has no browser tools.
+BrowserGym opens the selected pages. During generation, review, training, and live
 use, web observations consist of page text, links, URLs, and any errors.
 Skip embedded media and reject direct media responses. A caption or
 transcript published as page text is readable like any other passage.
@@ -160,7 +163,7 @@ Dramatist exposes only four operations through a small adapter over
 
 | Operation | What the adapter does |
 | --- | --- |
-| `search(query)` | Open a configured search engine's results page for the text query. |
+| `search(query)` | Show native results for the exact query. |
 | `open(link)` | Follow a link from the current observation. |
 | `revisit(url)` | Return to a URL available in recent context or recalled memory. |
 | `back()` | Return to the previous page in browser history. |

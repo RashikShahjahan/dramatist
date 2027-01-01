@@ -9,5 +9,5 @@
   "drift": 0.05,
   "recall_count": 3,
   "recent_count": 4,
-  "search_url": "https://lite.duckduckgo.com/lite/"
+  "search_url": "https://search.invalid/"
 }

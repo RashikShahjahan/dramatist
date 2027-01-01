@@ -5,11 +5,13 @@ import re
 import socket
 from html import escape
 from typing import Annotated, Literal
-from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
+from urllib.parse import parse_qs, unquote, urldefrag, urlencode, urljoin, urlsplit
 
 from pydantic import Field
 
 from .episodic import Record
+
+SEARCH_URL = "https://search.invalid/"
 
 
 class Search(Record):
@@ -48,6 +50,21 @@ class Page(Record):
 class Failure(Record):
     url: str
     error: str
+
+
+class SearchUnavailable(RuntimeError):
+    """A provider-level outage must not become a new fact in the graph."""
+
+
+def check_duckduckgo(data, status):
+    if re.search(
+        rb"""<form\b[^>]*\bid=["']challenge-form["']|class=["']anomaly-modal""",
+        data,
+        re.IGNORECASE,
+    ):
+        raise SearchUnavailable(f"DuckDuckGo requires human verification (HTTP {status})")
+    if status != 200:
+        raise SearchUnavailable(f"DuckDuckGo search unavailable (HTTP {status})")
 
 
 def check_url(url):
@@ -131,7 +148,10 @@ def fetch(url):
                 ):
                     url = urljoin(url, response.headers["Location"])
                     continue
+                search_host = host in {"lite.duckduckgo.com", "html.duckduckgo.com"}
                 if response.status != 200:
+                    if search_host:
+                        check_duckduckgo(response.read(65536), response.status)
                     raise ValueError(f"HTTP {response.status}")
                 kind = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
                 if kind not in {"text/html", "text/plain", "application/xhtml+xml"}:
@@ -141,6 +161,8 @@ def fetch(url):
                 data = response.read(limit + 1)
                 if len(data) > limit:
                     raise ValueError("Page too large")
+                if search_host:
+                    check_duckduckgo(data, response.status)
                 if kind == "text/plain":
                     data = escape(data.decode("utf-8", errors="replace"))
                 return url, data
@@ -158,6 +180,16 @@ def reader_html(url, data):
     ):
         tag.decompose()
     soup = soup.find("main") or soup.find("article") or soup
+    # Move the reading window to the linked section before truncating it.
+    fragment = unquote(urlsplit(url).fragment)
+    if fragment:
+        target = soup.find(id=fragment) or soup.find("a", attrs={"name": fragment})
+        if target:
+            for element in [target, *target.parents]:
+                if element is soup:
+                    break
+                for sibling in list(element.previous_siblings):
+                    sibling.extract()
     links = []
     seen = set()
     for anchor in soup.select("a[href]"):
@@ -172,7 +204,7 @@ def reader_html(url, data):
             check_url(target)
         except ValueError:
             continue
-        if target in seen:
+        if target in seen or target.startswith(SEARCH_URL):
             continue
         seen.add(target)
         links.append(f'<a href="{escape(target)}">{escape(label[:200])}</a>')
@@ -243,7 +275,9 @@ class BrowserGym:
 
         try:
             final, data = fetch(check_url(url))
-            self.pending = (check_url(final), reader_html(final, data))
+            # A fragment-only goto never reaches the route handler. Render the
+            # section as a fresh document and keep its full URL for recall.
+            self.pending = (urldefrag(check_url(final)).url, reader_html(final, data))
         except (OSError, HTTPError, ValueError) as exc:
             return Failure(url=url, error=str(exc) if type(exc) is ValueError else "Network error")
         try:
@@ -257,7 +291,7 @@ class BrowserGym:
             )
             if not text.strip():
                 return Failure(url=final, error="No readable text")
-            return Page(url=observation["url"], text=text, links=links)
+            return Page(url=final, text=text, links=links)
         finally:
             self.pending = None
 

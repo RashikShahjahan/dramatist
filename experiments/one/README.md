@@ -1,11 +1,89 @@
 # One simulator
 
-One explores the web through text alone. This simulator implements the
-first milestone in the [One plan](../../docs/one.md).
-The runner accepts individual decisions from stdin. It lets us inspect the
-same state transitions a teacher or live model will use, without calling a
-generative model. The inputs below are hand-written test fixtures. They are
-never inserted into a new session.
+One explores the web through text alone. The [One plan](../../docs/one.md)
+describes the character. The runner accepts manual decisions by default.
+With `--steps`, Sol generates each decision in a fresh Codex process.
+
+## Run an autonomous trajectory
+
+Use Python 3.12 with the project virtual environment active and a signed-in
+Codex CLI with access to `gpt-6.2-sol`. This uses Codex quota. Sol receives
+the character instructions and visible state, including recent thoughts,
+recalled memories, mood and any page text. With `--web`, each search uses a
+separate Sol process and additional Codex quota. Only that process has native web search enabled. The teacher
+cannot browse ahead. Opening links sends requests to public websites.
+
+```sh
+uv pip install -e '.[one]'
+export PLAYWRIGHT_BROWSERS_PATH="$VIRTUAL_ENV/browsers"
+python -m playwright install chromium
+python -m experiments.one.run --output runs/one-first --steps 20 --web
+```
+
+The first decision has no page, memories, greeting or suggested query.
+Each accepted decision prints an event as JSON and updates `trace.json`.
+Omit `--web` for a thought-only run. Invalid decisions get up to three
+attempts in total. Model or browser process failures stop the run.
+A failed page load is an observation. Search worker failures stop the run
+before committing that decision.
+
+`--steps` counts total thoughts including the saved prefix. To finish an
+interrupted run, repeat its command with `--resume`. Increase the limit to
+continue. The runner checks the saved teacher prompt, model and browsing
+mode in `teacher.json`. To explore a different continuation of a reviewed
+20-step snapshot without modifying it, use a fresh output directory.
+
+```sh
+python -m experiments.one.run --from-trace runs/one-first/trace.json \
+  --output runs/one-branch --steps 25 --web
+```
+
+## Compare independent first thoughts
+
+The [teacher prompt](../../characters/one/teacher.md) limits Sol to the
+experience in the visible state. It precedes the core and style instructions
+and applies to search terms as well as thoughts.
+
+```sh
+python -m experiments.one.first_thoughts --output runs/one-starts --count 20 --workers 3
+```
+
+Each sample starts from an empty graph at the same resting mood. Sol can
+choose a search, but the probe stops before browsing or writing memories.
+The output directory holds the shared prompt in `teacher.json` and one
+numbered JSON file per sample. Rerun to fill missing samples. Use a new
+directory for a fresh batch or when changing the prompt.
+
+## Screen Sol openings with Inkling
+
+The separate seed pilot uses the `one` and `inkling` extras, a signed-in
+Codex CLI and Tinker access to the free Inkling-2-Mini sampler. Use the same
+Chromium setup as above. The first command asks Sol for three alternatives
+in each of ten families. It prints them and saves the request and response
+in `sol.json`. Repeating it reads the existing options.
+
+```sh
+python -m experiments.one.seed_pilot --output runs/one-pilot
+```
+
+Choose one option per family in the printed order. This example starts
+50 live trajectories and locks the selected lines in `seeds.json`.
+
+```sh
+python -m experiments.one.seed_pilot --output runs/one-pilot --select 1 2 1 1 2 2 3 3 1 3
+```
+
+Each opening is step 1 on five empty graphs, with recall seeds 60704–60708.
+Inkling generates steps 2–20, including all optional actions, at temperature
+0.8 and effort 0. Only the isolated Sol search worker sees the exact query
+and uses live search. Inkling sees the resulting page through the usual
+state. Count the 19 generated decisions when evaluating each run.
+
+Each `candidate-NN/run-N/` has a teacher configuration, a checkpointed
+trace, raw samples with input hashes, and archives for any searches. The
+pilot allows up to nine attempts for a malformed or unavailable decision.
+Rerun the same command to resume interrupted runs with the same pending
+decisions. Use a fresh folder for different selections or settings.
 
 ## Try a quiet stretch
 
@@ -38,21 +116,35 @@ python -m experiments.one.run --output runs/one-quiet --resume --web
 
 Supply a decision on each line. For example,
 `{"thought":"Does a word have folds?","action":{"op":"search","query":"folded words"}}`
-sends the query to DuckDuckGo Lite. Use Ctrl-D to finish. The other actions
-are `{"op":"open","link":1}` for the first link on the current page,
+sends just the query to an isolated Sol search worker. Use Ctrl-D to finish.
+The other actions are `{"op":"open","link":1}` for the first link on the current page,
 `{"op":"revisit","url":"…"}` for an available URL and `{"op":"back"}` to
 restore the previous page from history. An invalid decision stops the runner
 before saving that step. Resume from the same output directory.
 
-The adapter uses BrowserGym openended with an offline, temporary Chromium
+The worker must issue one native live search with the exact query. The
+adapter reads the completed tool event from the CLI JSON stream, ignores
+the worker’s final message and saves the raw results under
+`searches/<step>.json`. One sees the original titles and snippets in tool
+order with numbered, distinct HTTPS links, up to 4,000 characters and
+30 links. The reserved `https://search.invalid/?q=…` address identifies
+a search in the trace. Revisiting it runs another live search. Back
+restores the exact saved observation. Old traces retain their original
+search provider when resumed or branched.
+
+Opening a page uses BrowserGym openended with an offline, temporary Chromium
 context. A separate HTTPS reader sends credential-free GET requests to
 public addresses, checking redirects individually. The browser receives
 escaped text and links. The reader accepts HTML and plain text up to 2 MB
 and exposes at most 4,000 characters and 30 links per page. Scripts, forms,
 downloads, media and arbitrary browser commands are unavailable. Some sites
-require scripts or block automated searches. Failed requests produce an
-observation and leave the prior page and back stack intact. As with any
-public web request, sites can log visits and search terms.
+require scripts or block automated searches. Links to named sections move
+the reading window to the target before the text limit applies.
+
+Ordinary page failures produce an observation and leave the prior page and
+back stack intact. A missing, extra or rewritten tool call, malformed
+response or worker outage leaves the last saved trace intact. Resume to
+generate a fresh decision from that state. Public sites can log visits.
 
 ## Inspect and replay
 
@@ -73,7 +165,8 @@ texts. They cannot establish which claim is true. The strongest active
 conflict gets a recall slot. Remaining slots are sampled without replacement
 by activation, deterministically seeded per thought.
 
-Run the offline checks with `python -m unittest tests.test_one`. Set
+Run the offline checks with `python -m unittest tests.test_one tests.test_one_search`. Set
 `ONE_BROWSER_TEST=1` to include the real Chromium test using fixture pages.
-Teacher dispatch, review, training and the observer dashboard are future
-milestones.
+Run `python -m unittest tests.test_one_generation` to check the generation loop
+with simulated Sol responses. Review, training and the observer dashboard
+are future milestones.
