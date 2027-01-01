@@ -200,6 +200,57 @@ or lower for grounding or private speech. Inspect flagged decisions in
 context. An empty flag list does not certify the data. The runner never
 changes a trace or approves, rejects or exports training examples.
 
+## Filter trajectories offline
+
+For mechanical checks alone, pass one or more archives in a stable order.
+Use `--first 2` for a supplied opening or the first new step for a branch.
+Earlier steps provide context and never count toward the candidate total.
+
+```sh
+python -m experiments.one.filter runs/one-first/trace.json --output runs/one-screen
+```
+
+To include Astra, run from the same working directory as the reviewer.
+The manifest supplies the ordered archives and first generated step.
+
+```sh
+python -m experiments.one.filter --reviews runs/one-first-review --output runs/one-filtered
+```
+
+Both modes run locally without model calls, browsing or source edits. They
+replay navigation, history, memory references, source growth and recall.
+Mechanical screening excludes malformed archives and records errors. With
+`--reviews`, any invalid trace, changed hash, incompatible rubric or missing
+or mismatched assessment stops the batch before publication. The filter
+reads each assessment directly, regardless of the contents of `flags.json`.
+
+The first copy of each exact sequence of visible states, decisions and
+results wins. Among distinct trajectories, the third and subsequent uses
+of the same first three words of the first generated thought go to review.
+Set `--opening-limit N` to allow N uses. Other flags include an exact
+thought repeat, a query repeated within the previous four searches
+(including revisited search URLs), and any Astra triage flag. Text matching
+normalizes Unicode, case and whitespace. These are provisional heuristics.
+Quiet thoughts, failed reads and ordinary revisits can all survive.
+
+* `summary.json` records sources, counts, duplicate and error details, and
+  the status, reasons and ID for each unique trajectory's generated steps.
+* `queue.jsonl` gives the pre-decision state, proposal and any Astra
+  assessment for each unresolved flag. A flag holds that step and its
+  entire suffix, so the held count can exceed the queue length.
+* `trace-NNN/trace.json` saves the exact checkpoint before the first hold
+  or rejection, including any supplied context. Only prefixes containing
+  at least one candidate decision are written. Use them with `--from-trace`.
+  Candidates still require calibration before training.
+
+To resolve flags, save a JSON object mapping decision IDs from the queue
+or summary to `"keep"` or `"reject"`. Rerun the same inputs with
+`--verdicts verdicts.json` and a fresh `--output`. A keep clears only its
+own flag. A rejection discards that decision and everything after it.
+Omit undecided IDs. Unknown IDs or verdicts from changed traces, first
+steps, reasons or assessments stop publication. Carry previous verdicts
+forward when adding new ones.
+
 ## Tests
 
 Run `python -m unittest discover -s tests -p 'test_one*.py'` for the offline

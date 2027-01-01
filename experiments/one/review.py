@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from itertools import pairwise
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -16,7 +17,7 @@ from dramatist.common.codex import EFFORT, worker_command
 from dramatist.common.records import digest, save
 from dramatist.simulation.browsing import Back, Page
 from dramatist.simulation.episodic import Record
-from dramatist.simulation.exploration import Trace
+from dramatist.simulation.exploration import Trace, unique_fields
 
 ASTRA = "gpt-6.3-astra"
 RUBRIC = """Judge ONE proposed decision by an unnamed mind. You have only its state
@@ -82,16 +83,16 @@ class Review(Record):
         return self.issue != "none" or min(self.grounding, self.private_speech) <= 3
 
 
-def decisions(trace):
-    """Rebuild each pre-action view, including source lists as of that step."""
+def snapshots(trace):
+    """Replay the initial state and each checkpoint without using future sources."""
     past = Trace.start(trace.settings, trace.seed)
+    yield past
     for event in trace.events:
         action = event.decision.action
         if bool(action) != bool(event.result) or len(event.changes) != 1 + bool(action):
             raise ValueError("Inconsistent event")
         if action:
             past.resolve(action)
-        yield past.visible(), event.decision
         history = past.history
         if isinstance(action, Back):
             history = history[:-1]
@@ -103,11 +104,15 @@ def decisions(trace):
         for pos, change in enumerate(event.changes):
             if not 0 <= change.index < len(trace.graph.nodes):
                 raise ValueError("Invalid memory index")
+            if any(not 0 <= i < len(nodes) for i in change.conflicts):
+                raise ValueError("Unknown conflict reference")
             if change.created:
                 if change.index != len(nodes):
                     raise ValueError("Inconsistent node order")
                 # The final node may have acquired additional URLs much later.
                 node = trace.graph.nodes[change.index]
+                if any(not 0 <= i < len(nodes) for i in node.links):
+                    raise ValueError("Unknown memory link")
                 text = event.decision.thought
                 if pos:
                     text = (
@@ -126,8 +131,11 @@ def decisions(trace):
                 nodes[change.index] = node.model_copy(
                     update={"sources": (*node.sources, event.result.url)}
                 )
-        if len(event.activation) != len(nodes) or any(
-            not 0 <= idx < len(nodes) for idx in event.recalled
+        if (
+            len(event.activation) != len(nodes)
+            or len(event.recalled) > trace.settings.recall_count
+            or len(set(event.recalled)) != len(event.recalled)
+            or any(not 0 <= idx < len(nodes) for idx in event.recalled)
         ):
             raise ValueError("Inconsistent recall or activation")
         graph = past.graph.model_copy(
@@ -141,8 +149,15 @@ def decisions(trace):
         past = past.model_copy(
             update={"events": (*past.events, event), "graph": graph, "history": history}
         )
+        yield past
     if past != trace:
         raise ValueError("Archive does not match its event history")
+
+
+def decisions(trace):
+    """Rebuild each pre-action view, including source lists as of that step."""
+    for past, current in pairwise(snapshots(trace)):
+        yield past.visible(), current.events[-1].decision
 
 
 def prompt(state, decision):
@@ -178,7 +193,9 @@ def review_key(message):
 
 
 def read_review(path, message):
-    old = json.loads(path.read_text())
+    old = json.loads(path.read_text(), object_pairs_hook=unique_fields)
+    if not isinstance(old, dict) or "review" not in old:
+        raise ValueError(f"Malformed review at {path}")
     review = Review.model_validate(old.pop("review"))
     if old != review_key(message):
         raise ValueError(f"Changed review input at {path}")
@@ -200,18 +217,22 @@ def review_one(path, message):
     return review
 
 
-def run(paths, output, first, workers):
-    if first < 1 or workers < 1:
-        raise ValueError("Steps and workers start at one")
-    output.mkdir(parents=True, exist_ok=True)
-    manifest = {
+def review_config(first):
+    return {
         "model": ASTRA,
         "effort": EFFORT,
         "rubric": RUBRIC,
         "schema": Review.model_json_schema(),
         "first": first,
-        "traces": [{"path": str(p), "sha256": digest(p)} for p in paths],
     }
+
+
+def run(paths, output, first, workers):
+    if first < 1 or workers < 1:
+        raise ValueError("Steps and workers start at one")
+    output.mkdir(parents=True, exist_ok=True)
+    manifest = review_config(first)
+    manifest["traces"] = [{"path": str(p), "sha256": digest(p)} for p in paths]
     pin = output / "manifest.json"
     if pin.exists() and json.loads(pin.read_text()) != manifest:
         raise ValueError("Review configuration changed. Use a fresh directory.")

@@ -9,6 +9,13 @@ from .browsing import Action, Back, Failure, Page, destination
 from .episodic import Change, Experience, Graph, Mood, Record, Settings, Subconscious, Unit
 
 
+def unique_fields(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate JSON field")
+    return result
+
+
 class Decision(Record):
     thought: str = Field(pattern=r"\S")
     origin: Literal["inference", "invention"] | None = Field(
@@ -27,13 +34,7 @@ class Decision(Record):
 
     @classmethod
     def parse(cls, line):
-        def unique(pairs):
-            result = dict(pairs)
-            if len(result) != len(pairs):
-                raise ValueError("Duplicate decision field")
-            return result
-
-        return cls.model_validate(json.loads(line, object_pairs_hook=unique))
+        return cls.model_validate(json.loads(line, object_pairs_hook=unique_fields))
 
 
 class Event(Record):

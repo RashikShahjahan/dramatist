@@ -243,10 +243,13 @@ is a separate generation with a subconscious update between rows.
 
 #### Filter and review
 
-Run mechanical checks for malformed output, actions without thoughts,
-unavailable links or memory references, repeated search loops, duplicate
-trajectories, and overused openings. Flag repetition for review so a
-deliberate revisit can survive.
+The [offline filter](../experiments/one/README.md#filter-trajectories-offline)
+checks for malformed output, actions without thoughts, unavailable links
+or memory references, repeated search loops, duplicate trajectories and
+overused openings. It flags repetition for review so a deliberate revisit
+can survive. It can combine those flags with saved Astra reviews and human
+verdicts, then reconstruct the candidate prefix before the first unresolved
+or rejected step. Automatic clearance remains uncalibrated.
 
 In a fresh context, give Astra the state available at the decision and the
 proposed continuation. Hide the teacher's identity, sampling category, and
