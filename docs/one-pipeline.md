@@ -1,10 +1,10 @@
 # One · Continuous life with 64K context
 
-**Design for the next pipeline.** The [character brief](one.md) defines
-One's temperament and senses. The [current runner](../experiments/one/README.md)
-still prompts Sol from one snapshot per decision. The measurements below
-come from offline replay. Live long-context generation, training and serving
-remain to be implemented and qualified.
+The [character brief](one.md) defines One's temperament and senses.
+The [continuous runner](../experiments/one/README.md#continuous-sft-collection)
+implements collection, recovery, filtering and export. The snapshot runner
+remains available for short trajectories. The measurements below come from
+offline replay. Live qualification, GPU training and serving remain open.
 
 A life begins once. Sol explores until a window fills, then continues
 with the same graph, browser and emotional state. Olmicro learns from the
@@ -320,7 +320,13 @@ warnings, recall and mood with the original. All 2,500 comparisons passed.
 Apply the reserve before each decision and remeasure each reconstructed
 suffix. Count the 30 supplied openings as context only.
 
-The 50-thought cutoff leaves 50 unfinished tails. The original teacher
+The sizing study checked boundaries only before the 50 recorded
+decisions. The continuous runner prepares the pending input immediately
+after each commit. Checking the input for decision 51 as well closes one
+additional window in run 50 (64,096 tokens). The supervised total across
+closed windows and tails stays the same.
+
+The original 50-thought cutoff leaves 50 unfinished tails. The original teacher
 saw short snapshots, so these traces are useful for sizing and replay
 checks only. They cannot establish behaviour, examples per window or
 cost at later stages of a continuous life. In particular, Sol may need
@@ -356,16 +362,16 @@ leaks, duplicated targets, invalid executed visits or replay mismatches.
 Use qualification to set behavioural and cost thresholds before the
 pilot. Decide production scale from these measurements.
 
-## Build order
+## Implementation and next checks
 
-1. Add the shared experience serializer, decoder and window planner beside
-   [exploration](../dramatist/simulation/exploration.py). Prove round trips
-   and boundary behaviour offline.
-2. Add durable life storage, recovery and the long-context Sol runner in
-   [experiments/one](../experiments/one/). Keep the short runner available
-   for historical regression checks.
-3. Extend filtering for lineages and export pre-split 64K windows with
-   explicit target positions. Add the One-specific training reader and
-   run the GPU smoke test.
+1. The [serializer and planner](../dramatist/simulation/experience.py) handle
+   incremental inputs, menu checks, ChatML and rollover. [Contract tests](../tests/test_one_sft.py)
+   cover offline generation and export.
+2. The [continuous CLI](../experiments/one/sft.py) uses the
+   [journal](../experiments/one/journal.py), [Sol runner](../experiments/one/collect.py)
+   and [lineage filter](../experiments/one/publish.py). Qualify live workers
+   and measure costs before collecting a pilot.
+3. Use the [One reader](../dramatist/training/one.py) for pre-split windows.
+   Integrate the GPU trainer and run a 64K update and reload on qualification data.
 4. Connect student inference to the same loop. Qualify rollover, caches,
    restart and memory probes before launching the pilot population.

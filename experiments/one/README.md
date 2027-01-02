@@ -1,11 +1,95 @@
 # One simulator
 
 One explores the web through text alone. The [One plan](../../docs/one.md)
-describes the character. The [64K pipeline](../../docs/one-pipeline.md)
-is a design for future SFT and continuous deployment. The commands below
-use the existing snapshot runner. It generates **50 thoughts by default**,
-with a fresh Sol process for each decision. Use `--steps N` to change the
-total or `--stdin` to supply decisions manually without starting a teacher.
+describes the character. Use the continuous runner for [64K SFT
+collection](../../docs/one-pipeline.md). The [snapshot runner](#run-an-autonomous-trajectory)
+remains available for short experiments and historical comparisons.
+
+## Continuous SFT collection
+
+Use the Python, Codex and Chromium [setup below](#run-an-autonomous-trajectory).
+Only `generate` calls Sol. With `--web` on the plan, generation also sends
+queries to an independent search worker and opens public links. Omit
+`--web` for a thought-only experiment. Planning and filtering are local.
+
+```sh
+python -m experiments.one.sft plan runs/one-qual --web
+python -m experiments.one.sft generate runs/one-qual --limit 6
+python -m experiments.one.sft generate runs/one-qual
+python -m experiments.one.sft filter runs/one-qual --output runs/one-review-1
+```
+
+The default qualification cohort has three independent lives with two
+closed windows each. `--population pilot` on a fresh plan assigns 60
+lives to 240 train, 30 validation and 30 held-out windows. Use a separate
+run for qualification. The seeded plan freezes splits, depths, recall
+seeds, prompts, settings, model and tokenizer identifiers and library
+versions. `--seed` defaults to 60704. A run has one writer at a time.
+
+* `--limit` caps new committed decisions across all lives in that invocation.
+  Without it, generation runs to the planned depth, interleaving lives.
+  Repeating the command resumes partial windows. `--extra-windows N`
+  sets the target to the original depth plus N. A paused life leaves the
+  others running and causes a nonzero exit. After three invalid answers
+  the decision stays paused until `--retry-invalid`.
+* Generation loads the pinned Olmicro tokenizer from Hugging Face.
+  Filtering uses the cache offline. Both accept `--tokenizer /path/to/tokenizer.json`
+  and verify the file hash. The separate `--teacher-input-bytes` plan
+  setting defaults to 300,000 UTF-8 bytes including instructions. Set it
+  to a conservative limit for the worker. It is a local guard. The Sol
+  CLI reports usage after the call and does not expose an exact preflight
+  token count. The runner rejects reported truncation, unexpected tool
+  events and missing usage. Live long-context behavior still needs qualification.
+* `manifest.json`, `journal.db` and `searches/` are private. Keep them
+  together. SQLite stores attempts, responses, observations, branch pointers,
+  event deltas, activation vectors, checkpoints every 25 steps and at rollover,
+  closed windows and review decisions. Recovery replays the active lineage
+  from birth and verifies checkpoints and encoded windows. A saved response
+  or observation is reused after interruption. A request interrupted before
+  saving its result may run again.
+* The [teacher style](../../characters/one/continuous.md) explains the active
+  menu. The same [serializer](../../dramatist/simulation/experience.py)
+  builds teacher experience and student input. A window closes when the
+  next input and 256-token reserve would exceed 65,536 tokens. No extra
+  call is needed to check that boundary. Up to 16,384 tokens of whole
+  historical pairs carry over with a reconstructed opening and no labels.
+
+### Review and export
+
+Each filter run writes a fresh directory. `summary.json` includes window
+fill (flagged below 90%), coverage, quotas, request counts, reported teacher
+tokens, domain and URL overlap and per-decision outcomes. `queue.jsonl`
+contains the visible snapshot and decision for each unresolved flag.
+The [offline checks](#filter-trajectories-offline) run across the whole
+active history. An unresolved flag blocks its window and later windows.
+Review for grounding and voice separately. The lifetime search threshold
+still needs calibration on long lives.
+
+Save a JSON object mapping decision IDs to `"keep"` or `"reject"` and run
+
+```sh
+python -m experiments.one.sft filter runs/one-qual --verdicts verdicts.json --output runs/one-review-2
+python -m experiments.one.sft generate runs/one-qual
+python -m experiments.one.sft filter runs/one-qual --output runs/one-review-3
+```
+
+Verdicts persist. Supply only new decisions on later passes. A keep
+clears that decision. **A rejection creates a new active branch** immediately
+before the rejected decision, preserving the earlier partial window, split
+and seed. The original suffix remains in SQLite. Generate again to replace
+it. A stale or conflicting verdict or failed journal verification stops
+publication. Exact duplicate lives and windows across splits quarantine
+both copies and dependent windows. Within a split, the first copy wins.
+
+Each nonempty split gets its own JSONL shard. Only closed, accepted
+windows appear. Use the latest export on its own. Successive exports
+include previously eligible windows. `spans.jsonl` maps stable decision
+IDs to half-open logit ranges. The [One reader](../../dramatist/training/one.py)
+yields padded token IDs and next-token logit positions. For every position
+`p`, the label is `ids[p + 1]`. Headers, simulator text, overlap,
+trailing newlines and padding are masked. Only the new decision JSON
+and its end marker contribute to loss. Keep qualification data separate
+from pilot splits and leave held-out data sealed during model selection.
 
 ## Run an autonomous trajectory
 

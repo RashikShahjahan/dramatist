@@ -238,9 +238,11 @@ is a separate generation with a subconscious update between rows.
 
 #### Filter trajectories offline
 
-Pass the saved traces directly to the [offline filter](../experiments/one/README.md#filter-trajectories-offline).
-It replays each trace locally, checks navigation and memory references,
-excludes malformed archives and removes exact duplicates. It flags repeated
+Use the [continuous filter](../experiments/one/README.md#review-and-export)
+for SFT lives and the [snapshot filter](../experiments/one/README.md#filter-trajectories-offline)
+for historical traces. Both replay each trace locally, check navigation and
+memory references, exclude malformed archives and remove exact duplicates.
+They flag repeated
 thoughts, rapid or persistent search repeats, recurring phrases in generated
 openings and persistent failures at the same URL. Quiet stretches, isolated
 failures and ordinary revisits can all survive. See the
