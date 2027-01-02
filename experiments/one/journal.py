@@ -7,9 +7,6 @@ import random
 import sqlite3
 from contextlib import closing
 from importlib.metadata import version
-from pathlib import Path
-
-from tokenizers import Tokenizer
 
 from dramatist.common.codex import EFFORT, SOL
 from dramatist.common.records import digest, save
@@ -18,6 +15,7 @@ from dramatist.simulation.episodic import Memory
 from dramatist.simulation.experience import (
     CONTEXT,
     OVERLAP,
+    RECENT,
     RESERVE,
     VERSION,
     Codec,
@@ -25,13 +23,13 @@ from dramatist.simulation.experience import (
     compact,
 )
 from dramatist.simulation.exploration import Decision, Event, replay_event
-from dramatist.training.reference import BASE, REVISION
+from dramatist.simulation.reading import OVERLAP_TOKENS, PASSAGE_TOKENS, outcome
+from dramatist.training.reference import BASE, ONE_TOKENIZER, REVISION, one_tokenizer
 
 from .filter import FAILURE_LIMIT, OPENING_WORDS, SEARCH_LIMIT, SEARCH_WINDOW, read_json
 from .generate import teacher_prompt
 from .run import PROFILE, start
 
-TOKENIZER = "18e309ad7f9c60037eaf26aca401a96128187cad2bdfa01a508dca7526bf6300"
 CHECKPOINT = 25
 
 
@@ -40,17 +38,7 @@ def sha(text):
 
 
 def load_codec(path=None, *, offline=False):
-    if not path:
-        from huggingface_hub import hf_hub_download
-
-        path = Path(
-            hf_hub_download(
-                BASE, "tokenizer.json", revision=REVISION, local_files_only=offline, token=False
-            )
-        )
-    if digest(path) != TOKENIZER:
-        raise ValueError("Unexpected Olmicro tokenizer")
-    return Codec(Tokenizer.from_file(str(path)))
+    return Codec(one_tokenizer(path, offline=offline))
 
 
 def instructions(web):
@@ -102,10 +90,13 @@ def manifest(seed, population, web, teacher_input_bytes):
         "settings_sha256": digest(PROFILE / "settings.json"),
         "tokenizer": BASE,
         "revision": REVISION,
-        "tokenizer_sha256": TOKENIZER,
+        "tokenizer_sha256": ONE_TOKENIZER,
         "serializer": VERSION,
         "context": CONTEXT,
         "overlap": OVERLAP,
+        "recent_tokens": RECENT,
+        "passage_tokens": PASSAGE_TOKENS,
+        "passage_overlap": OVERLAP_TOKENS,
         "reserve": RESERVE,
         "embedding": [config.model, config.revision, config.max_length],
         "python": platform.python_version(),
@@ -205,7 +196,7 @@ class Life:
                 [
                     self.window.pending[0],
                     event.decision.model_dump(mode="json"),
-                    event.result.model_dump(mode="json") if event.result else None,
+                    outcome(event.result),
                 ]
             ).encode()
         )

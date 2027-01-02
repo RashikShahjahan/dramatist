@@ -5,9 +5,10 @@ from dataclasses import dataclass, replace
 
 from .browsing import Failure, Page
 
-VERSION = 1
+VERSION = 2
 CONTEXT = 65536
 OVERLAP = 16384
+RECENT = 8192
 RESERVE = 256
 USER = "<|im_start|>user\n"
 ASSISTANT = "<|im_start|>assistant\n"
@@ -50,6 +51,8 @@ def project(trace, *, opening):
 
 def decode(update, previous=None):
     """Only page and links persist. Return the currently executable menu."""
+    if update == {"omitted": True}:
+        return None
     if "page" in update:
         page, links = update["page"], update["links"]
     elif previous is not None:
@@ -110,7 +113,7 @@ class Codec:
 
 @dataclass(frozen=True)
 class Pair:
-    opening: str
+    opening: str | None
     prompt: Input
     answer: Input
     key: str
@@ -151,25 +154,39 @@ class Window:
             "number": self.number,
         }
 
-    def _retain(self, available):
-        # A replacement opening can be much larger than the original delta.
-        # Walk backwards until even the unchanged tail exceeds the budget.
+    def _retain(self, available, opening):
+        # Keep a recent, self-contained suffix. Only compact history after the
+        # original window has been packed, never before its targets are scored.
         budget = min(self.overlap, available)
+        recent = min(RECENT, budget)
         tail = best = 0
         kept = []
         for i in reversed(range(len(self.pairs))):
-            if tail >= budget:
-                break
             pair = self.pairs[i]
+            if tail >= recent or pair.opening is None:
+                break
             anchor = self.codec.input(pair.opening)
             size = len(anchor.ids) + len(pair.answer.ids) + tail
-            if size <= budget:
+            if size <= recent:
                 best = size
                 kept = [replace(pair, prompt=anchor), *self.pairs[i + 1 :]]
             tail += len(pair)
-        self.pairs = [replace(p, supervise=False) for p in kept]
+
+        # The omitted prefix carries decisions only. The first full snapshot
+        # after it restores the exact page, menu, recall and mood at that step.
+        omitted = self.codec.input(content({"omitted": True}))
+        prefix = []
+        if not kept:
+            budget = min(self.overlap, self.capacity - RESERVE - len(self.codec.input(opening).ids))
+        for pair in reversed(self.pairs[: len(self.pairs) - len(kept)]):
+            small = replace(pair, opening=None, prompt=omitted, supervise=False)
+            if best + len(small) > budget:
+                break
+            prefix.append(small)
+            best += len(small)
+        self.pairs = [*reversed(prefix), *(replace(p, supervise=False) for p in kept)]
         self.state = None
-        for pair in self.pairs:
+        for pair in kept:
             text = pair.prompt.text.removeprefix(USER).removesuffix(END + "\n" + ASSISTANT)
             self.state = decode(json.loads(text), self.state)
         self.length = best
@@ -186,8 +203,8 @@ class Window:
         closed = None
         if self.pairs and self.length > available:
             closed = self.pack()
-            self._retain(available)
-            if not self.pairs:
+            self._retain(available, opening)
+            if self.state is None:
                 message = opening
                 prompt = self.codec.input(message)
         state = decode(json.loads(message), self.state)

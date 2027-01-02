@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from dramatist.common.records import save
-from dramatist.simulation.browsing import SEARCH_URL, Failure, Page, Search, Visit
+from dramatist.simulation.browsing import SEARCH_URL, Failure, Find, Page, Scroll, Search, Visit
 from dramatist.simulation.experience import compact
 from dramatist.simulation.exploration import snapshots
 
@@ -30,11 +30,18 @@ def stats(trace, start):
             counts["quiet"] += not action
             counts["searches"] += isinstance(action, Search)
             counts["visits"] += isinstance(action, Visit)
-            counts["failures"] += isinstance(result, Failure)
+            counts["scrolls"] += isinstance(action, Scroll)
+            counts["finds"] += isinstance(action, Find)
+            counts["find_misses"] += isinstance(action, Find) and isinstance(result, Failure)
+            counts["failures"] += isinstance(result, Failure) and not isinstance(action, Find)
             counts["search_returns"] += (
                 isinstance(action, Search) and normalize(action.query) in queries
             )
-            counts["page_returns"] += isinstance(result, Page) and result.url in pages
+            counts["page_returns"] += (
+                not isinstance(action, (Find, Scroll))
+                and isinstance(result, Page)
+                and result.url in pages
+            )
             ages.extend(i - trace.graph.nodes[j].formed for j in event.recalled)
             if result:
                 domains.add(urlsplit(result.url).hostname)

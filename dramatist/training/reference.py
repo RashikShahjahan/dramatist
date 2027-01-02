@@ -1,5 +1,6 @@
 """Pinned AllenAI Olmicro base checkpoints and SHA-256 digests."""
 
+from pathlib import Path
 from typing import NamedTuple
 
 from dramatist.common.records import digest
@@ -60,3 +61,22 @@ def verify_reference(path, size):
     for name, expected in reference_hashes(size).items():
         if digest(path / name) != expected:
             raise ValueError(f"Unexpected reference file {name}")
+
+
+ONE_TOKENIZER = "18e309ad7f9c60037eaf26aca401a96128187cad2bdfa01a508dca7526bf6300"
+
+
+def one_tokenizer(path=None, *, offline=False):
+    from tokenizers import Tokenizer
+
+    if not path:
+        from huggingface_hub import hf_hub_download
+
+        path = Path(
+            hf_hub_download(
+                BASE, "tokenizer.json", revision=REVISION, local_files_only=offline, token=False
+            )
+        )
+    if digest(path) != ONE_TOKENIZER:
+        raise ValueError("Unexpected Olmicro tokenizer")
+    return Tokenizer.from_file(str(path))

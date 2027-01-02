@@ -19,7 +19,8 @@ from dramatist.simulation.browsing import (
     check_url,
     fetch,
     public_address,
-    reader_html,
+    read_page,
+    render_page,
 )
 from dramatist.simulation.episodic import Experience, Graph, Mood, Subconscious, spread
 from dramatist.simulation.exploration import Decision, Exploration, Trace
@@ -445,14 +446,18 @@ class TestReadOnly(unittest.TestCase):
 
     @unittest.skipUnless(find_spec("bs4"), "requires One extra")
     def test_reader_strips_active_content(self):
-        html = reader_html(
+        from tests.test_one_sft import byte_codec
+
+        page = read_page(
             A,
             b"""
         <script>evil()</script><iframe src="/nested"></iframe><form method="post">
         <input name="text"><button>Send</button></form><img src="/img">
         <a href="javascript:bad()">Bad</a><a href="/safe" onclick="bad()">Good</a>
         <p>&lt;script&gt;surprise&lt;/script&gt;</p>""",
+            byte_codec().tokenizer,
         )
+        html = render_page(page)
         self.assertNotRegex(html, "evil|<script|<iframe|<form|<img|javascript|onclick|<input")
         self.assertIn("&lt;script&gt;", html)
         self.assertIn(f'<a href="{A}safe">Good</a>', html)
@@ -482,7 +487,10 @@ class TestReadOnly(unittest.TestCase):
                 browser._navigation("page.goto('https://example.org')")
         body = b"<main><p>" + b"x" * 5000 + b'</p><h2 id="note">Footnote</h2>Source</main>'
         with patch("dramatist.simulation.browsing.fetch", side_effect=lambda url: (url, body)):
-            self.assertEqual(browser.visit(A).text, "x" * 4000)
+            first = browser.visit(A)
+            self.assertGreater(first.passages, 1)
+            self.assertLess(len(first.text), 5000)
+            self.assertEqual(first.links[0].url, A + "#note")
             note = browser.visit(A + "#note")
             self.assertEqual(note.url, A + "#note")
             self.assertEqual(note.text, "Footnote\nSource")

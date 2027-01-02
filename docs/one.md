@@ -49,8 +49,9 @@ the next thought begins. There is no `think` action or placeholder token.
 ## Discovering the world
 
 One is text-only. It learns about the world by reading search results and
-webpages. It can search in its own words, follow a link or return to a
-destination from recent experience or recall. Access is read-only. It has
+webpages. It can search in its own words, follow a link, skim headings,
+read a passage at a time, find a phrase or return to a destination from
+recent experience or recall. Access is read-only. It has
 no way to address anyone outside.
 
 An unfamiliar word in a search result can send it off in a new direction.
@@ -163,13 +164,21 @@ transcript published as page text is readable like any other passage.
 Neither the teacher nor the student gets screenshots or generated media
 descriptions.
 
-Dramatist exposes two operations through a small adapter over
+Dramatist exposes four operations through a small adapter over
 [BrowserGym navigation](https://browsergym.readthedocs.io/latest/core/action_space.html).
 
 | Operation | What the adapter does |
 | --- | --- |
 | `search(query)` | Show native results for the exact query. |
-| `visit(id)` | Follow a link or return to a destination from recent experience or recall. |
+| `visit(id)` | Follow a link, select a heading or return to a recent or recalled destination. |
+| `scroll(direction)` | Read the preceding or following passage with `up` or `down`. |
+| `find(text)` | Read the next passage matching a literal phrase, wrapping at the end. |
+
+The browser keeps a private copy of each readable document. A visit exposes
+one passage, its links and available headings. Scrolling and finding text
+work on that copy, even without headings. Only observed passages enter
+memory. The browser does not summarize or read ahead on One's behalf.
+See [progressive reading](../experiments/one/README.md#progressive-reading).
 
 Each step has its own numbered list of destinations. Start with the current
 links, then add result URLs from the last four decisions and recalled sources,

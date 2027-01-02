@@ -51,8 +51,14 @@ versions. `--seed` defaults to 60704. A run has one writer at a time.
   menu. The same [serializer](../../dramatist/simulation/experience.py)
   builds teacher experience and student input. A window closes when the
   next input and 256-token reserve would exceed 65,536 tokens. No extra
-  call is needed to check that boundary. Up to 16,384 tokens of whole
-  historical pairs carry over with a reconstructed opening and no labels.
+  call is needed to check that boundary. Up to 16,384 masked tokens
+  carry over. Recent pairs keep full observations within 8,192 tokens.
+  Older decisions can fit alongside them with omission markers in place
+  of simulator messages. The first intact input restores the complete
+  visible state. Closed training examples never change.
+* Serializer v2 and the new prompts require a fresh continuous journal.
+  For older snapshot runs, use `--from-trace` with a fresh output directory.
+  Archived pages without a document index retain their original view.
 
 ### Review and export
 
@@ -308,8 +314,8 @@ then the following decision selects the second destination.
 IDs start at 1 and apply only to this decision. The simulator lists current
 links in page order, then recent result URLs from newest to oldest, then
 recalled sources in recall order. Each URL gets one ID. The current URL
-is omitted from the added sources. Without any destinations, only a search
-or a quiet thought is possible. The simulator never offers the full history.
+is omitted from the added sources. A visit requires a current destination.
+Reading within the document is also possible without any links.
 An invalid decision stops manual input before saving that step.
 
 A visit to a recent or recalled URL restores the latest successful observation
@@ -332,6 +338,38 @@ be available. A retry is still allowed. Success clears the warning.
 Separate trajectories keep independent records. The offline filter's
 identical-error rule is unchanged.
 
+### Progressive reading
+
+A document exposes `page.passage` and `page.passages` (one-based
+position and total). Search result lists and old snapshot pages have
+neither field. On an indexed document, a thought can end with either
+of these actions.
+
+```json
+{"thought":"What happened next?","action":{"op":"scroll","direction":"down"}}
+{"thought":"Where did I see that name?","action":{"op":"find","text":"Icarus"}}
+```
+
+Use `up` to read the previous passage. Scrolling beyond either end is
+invalid. Find matches literal text without regard to case or differences
+in whitespace. It starts at the next passage and wraps once. A miss
+leaves the current passage and menu intact and adds no URL warning.
+The report counts scrolls, finds and misses separately from page returns
+and failed fetches.
+
+Passages target 320–448 Olmicro tokens with roughly 24 tokens of overlap.
+The reader prefers paragraph, sentence and word boundaries. Short pages
+fit in one view. Current links and headings elsewhere in the document
+share up to 30 numbered destinations. Select a heading with `visit(id)`.
+Pages without headings support the same scrolling and text search.
+
+The private trace stores the cleaned document and passage boundaries
+once per fetch. Local navigation, replay and cached returns reuse them
+without another fetch. Only the selected passage goes to the memory
+encoder. Unread body text and links stay out of the model transcript.
+The snapshot browser loads the pinned Olmicro tokenizer on its first
+document visit. Continuous runs reuse the training tokenizer.
+
 ### Live search and page reads
 
 The worker must issue one native live search with the exact query. The
@@ -346,10 +384,10 @@ Opening a page uses BrowserGym openended with an offline, temporary Chromium
 context. A separate HTTPS reader sends credential-free GET requests to
 public addresses, checking redirects individually. The browser receives
 escaped text and links. The reader accepts HTML and plain text up to 2 MB
-and exposes at most 4,000 characters and 30 links per page. Scripts, forms,
+and exposes one passage at a time. Scripts, forms,
 downloads, media and arbitrary browser commands are unavailable. Some sites
 require scripts or block automated searches. Links to named sections move
-the reading window to the target before the text limit applies.
+the reading window to the target when present.
 
 Ordinary page failures produce an observation and leave the prior page and
 history intact. A missing, extra or rewritten tool call, malformed

@@ -90,8 +90,8 @@ For the prompt-only baseline, omit `--sft runs/sft/epoch-1`.
 empty memory graph. Its [continuous SFT pipeline](experiments/one/README.md#continuous-sft-collection)
 collects and filters 64K windows for [Mac training](experiments/one/README.md#train-on-apple-silicon).
 The short runner defaults to 50 thoughts.
-Each thought can stand alone, search the web or visit a numbered
-destination from current links, recent experience or recalled memories.
+Each thought can stand alone, search the web, visit a numbered destination,
+scroll through a document or find a phrase within it.
 
 [Character files](docs/creating-characters.md) · [Partner files](partners/default/README.md) ·
 [Reinforcement learning](docs/reinforcement.md) · [Chat and playground](docs/chat.md) ·

@@ -19,7 +19,7 @@ request or signal that a window is ending.
 | Teacher | GPT-6.2 Sol, one decision per call, no tools |
 | Student | [Pinned Olmicro 275M Base](../dramatist/training/reference.py), BF16 full-parameter SFT |
 | Context | 65,536 Olmicro tokens throughout, including framing and outputs. No short-context training phase |
-| Window transition | Keep up to 16,384 tokens of complete, reconstructed experience. Reserve 256 tokens for the next decision including its terminator and trailing newline |
+| Window transition | Keep up to 16,384 masked tokens, including up to 8,192 tokens of recent full experience. Reserve 256 tokens for the next decision including its terminator and trailing newline |
 | Persistent state | Text-only browser, failures, graph, activation, fixed emotional associations, sampled recall, mood and replay log |
 | Training example | One closed window from a single life. Many new decisions contribute to loss |
 | Pilot | Proposed 60 lives, 300 closed windows across all splits. Scale based on measured yield |
@@ -41,14 +41,16 @@ population and qualification sizes are initial engineering choices.
    for instructions. Count context with the student tokenizer. Check the
    teacher's own input limit separately and disable silent truncation.
 3. **Validate before browsing.** Parse one ordered JSON decision. Allow
-   thought alone, optional inference or invention, and at most one search
-   or visit. Check the versioned format, output budget and current legal
+   thought alone, optional inference or invention, and at most one search,
+   visit, scroll or find. Check the versioned format, output budget and current legal
    IDs. On invalid output, retry from unchanged state at most twice. Log
    attempts separately and pause on exhaustion. Never clip an answer.
 4. **Observe.** Use the existing isolated search worker and read-only
    BrowserGym adapter. Only the query goes to the search worker. Archive
    the native results or exact page, including links, redirects and any
-   failure. Use the current cache rules. A failed read is an experience.
+   failure. Archive the private document separately from its visible passage.
+   Scroll, find and same-document headings use the saved text. A failed
+   read is an experience.
    A provider outage pauses progress without creating a memory.
 5. **Update and commit.** Advance the existing MiniLM and VADER
    [subconscious](../dramatist/simulation/episodic.py) once with the thought
@@ -78,15 +80,16 @@ has two kinds of messages.
 | Simulator | Initial state or update before a decision | None |
 | One | Thought, optional origin, optional action, end of turn | Only on newly generated, accepted decisions |
 
-A window opens with a self-contained view of the simulator **at the start
-of the retained history**. Use the existing four recent decisions for this
-initial view only. On subsequent turns, earlier thoughts and actions are
+In serializer v2, older masked decisions may follow simulator messages
+containing only `{"omitted":true}`. These messages establish no browsing
+state. The first intact simulator message restores a self-contained view
+at that historical point, including up to four recent decisions. On subsequent turns, earlier thoughts and actions are
 already visible in the transcript.
 
 | Field | When sent | Interpretation |
 | --- | --- | --- |
 | `recent` | Window opening | Up to four prior decisions with outcome URLs and errors, as in `Trace.visible()`. Earlier visit IDs have no authority |
-| `page`, `links` | Opening and every successful read, including a cached return | Replace both. Page contains URL and text. Links are the deduplicated, numbered current page links in source order. At birth use null and an empty list |
+| `page`, `links` | Opening and every successful read, including a cached return | Replace both. Page contains URL, visible text and, on indexed documents, passage number and total. Links are the deduplicated, numbered current page links in source order. At birth use null and an empty list |
 | `failure` | Update immediately after a failed read | Requested URL and error. The previous page and links stay active |
 | `extra` | Every input | Replace the entire list of numbered recent and recalled URLs following the page links |
 | `warnings` | Every input | Replace all visible warnings, keyed by current ID, with failure count and latest error |
@@ -94,7 +97,7 @@ already visible in the transcript.
 | `mood` | Every input | Current valence and arousal |
 
 Only page and links carry forward on omission. Empty lists clear their
-respective fields. Keep recall explicit even when a memory repeats a page.
+respective fields. Keep recall explicit in intact inputs even when a memory repeats a page.
 The fact that it came to mind again is useful experience. Never include
 embeddings, graph IDs, hidden URLs, activation scores or a lifetime counter.
 
@@ -134,16 +137,16 @@ simulator input and decision. A window ends immediately after a decision.
    proceed. Make this choice without seeing the answer.
 2. Otherwise close the window after decision t−1. Save its exact tokens,
    loss positions and checkpoint reference. Keep the pending state for t.
-3. Find the longest suffix of whole pairs from the closing window whose
-   re-encoded length is at most 16,384 tokens and leaves space for the
-   pending input, header and reserve. Rebuild the suffix's **first** input
-   as a self-contained view at that historical step using
-   [snapshot replay](../experiments/one/replay.py). Count the replacement
-   in the overlap. This avoids borrowing a later page, warning or source.
-4. Mask every token in that suffix. Append the pending input once. With
-   no fitting suffix, start directly with a full view at t. If that view
-   plus header and reserve cannot fit, save the checkpoint and report the
-   oversized fields. Never drop a link, memory or error silently.
+3. Keep the longest recent suffix of intact pairs that fits 8,192 tokens
+   and leaves room for the pending input, header and reserve. Rebuild
+   the first retained input from its historical snapshot. If none fits,
+   use the full pending state at t as the first intact input instead.
+4. Prepend as many immediately preceding decisions as fit within the
+   total 16,384-token carryover and remaining context. Replace each of
+   their simulator inputs with `{"omitted":true}`. Never restore a
+   previously omitted observation. Mask all carried tokens, append
+   the pending input once and verify the menu. If the full pending
+   state alone cannot fit, save the checkpoint and report oversized fields.
 5. Reset the model's attention cache, convolution and recurrent state.
    Prefill the reconstructed prefix and pending input. Retain the simulator
    state at t exactly. Do not replay web actions or apply memory updates
@@ -151,7 +154,8 @@ simulator input and decision. A window ends immediately after a decision.
 
 This is a **block rollover**. Immediately after a typical boundary the
 model has about 16K tokens of history, then accumulates experience toward
-64K again. About 48K of older text can leave at once. The graph persists
+64K again. The exact amount of history depends on how many earlier
+decisions fit. Only a rollover can replace observations with markers. The graph persists
 and can surface old experiences. Measure continuity at this transition
 explicitly. Sol and the student must experience the same drop.
 
@@ -292,6 +296,9 @@ prefill of the same window, including after a restart and rollover.
 Never silently use a shorter chat-serving limit.
 
 ## Offline sizing
+
+These historical figures use the original serializer and snapshot browser.
+Re-measure live collection with progressive reading and v2 rollover.
 
 The sizing replay used 50 filtered, 50-thought lives, one trace per run ID.
 The 38 branches from `runs/one-v3-retries/filtered-v3` replace their

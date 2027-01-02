@@ -2,6 +2,7 @@
 
 import json
 from typing import Literal
+from urllib.parse import urldefrag
 
 from pydantic import Field, model_validator
 
@@ -9,8 +10,10 @@ from .browsing import (
     Action,
     Back,
     Failure,
+    Find,
     LegacyAction,
     Page,
+    Scroll,
     Search,
     Visit,
     destination,
@@ -131,7 +134,7 @@ class Trace(Record):
             if (
                 self.version >= 2
                 and event.decision.action
-                and not isinstance(event.decision.action, Search)
+                and not isinstance(event.decision.action, (Search, Scroll, Find))
             ):
                 # A past ID belongs to a different menu. Its result URL identifies the visit.
                 item["action"] = {"op": "visit"}
@@ -147,11 +150,11 @@ class Trace(Record):
         }
         if self.version == 1:
             if self.current:
-                state["page"] = self.current.model_dump(mode="json")
+                state["page"] = self.current.visible(links=True)
                 state["can_back"] = len(self.history) > 1
         else:
             if self.current:
-                state["page"] = self.current.model_dump(mode="json", exclude={"links"})
+                state["page"] = self.current.visible()
             if destinations := self.destinations():
                 state["destinations"] = destinations
         return state
@@ -165,7 +168,46 @@ class Trace(Record):
             return legacy_destination(
                 action, self.settings.search_url, self.current, available, previous
             )
+        if isinstance(action, (Scroll, Find)):
+            page = self.current
+            if not page or page.passage is None:
+                raise ValueError("No readable document open")
+            if isinstance(action, Scroll):
+                index = page.passage + (1 if action.direction == "down" else -1)
+                if not 1 <= index <= page.passages:
+                    raise ValueError("Cannot scroll past the document boundary")
+            return page.url
         return destination(action, self.settings.search_url, self.destinations())
+
+    def read_local(self, action, url):
+        page = self.current
+        if not page or page.passage is None:
+            return None
+        source = page.source if page.source is not None else self.history[-1]
+        if source > self.history[-1]:
+            raise ValueError("Future document reference")
+        original = self.events[source].result
+        if (
+            not isinstance(original, Page)
+            or original.document is None
+            or original.passages != page.passages
+            or urldefrag(original.url).url != urldefrag(page.url).url
+        ):
+            raise ValueError("Invalid document reference")
+        document = original.document
+        if isinstance(action, Scroll):
+            index = page.passage - 1 + (1 if action.direction == "down" else -1)
+            return document.view(url, index, source)
+        if isinstance(action, Find):
+            return document.find(page, action.text, source)
+        if (
+            isinstance(action, Visit)
+            and urldefrag(url).url == urldefrag(page.url).url
+            and document.section(url) is not None
+            and any(link.url == url for link in page.links)
+        ):
+            return document.open(url, source)
+        return None
 
     def navigate(self, action, visit, *, failures=None):
         url = self.resolve(action)
@@ -173,11 +215,20 @@ class Trace(Record):
             raise ValueError("Web access is disabled")
         if isinstance(action, Back):  # v1 replay only
             return self.events[self.history[-2]].result, self.history[:-1]
+        local = self.read_local(action, url)
+        if local is not None:
+            if isinstance(local, Failure):
+                return local, self.history
+            if failures is not None and isinstance(action, Visit):
+                failures.pop(url, None)
+            return local, (*self.history, len(self.events))
         if isinstance(action, Visit) and url in self.remembered_urls():
             # Resolve permission first. A hidden URL can never become a menu item via cache.
-            for event in reversed(self.events):
-                if isinstance(event.result, Page) and event.result.url == url:
-                    result = event.result
+            for i in reversed(range(len(self.events))):
+                result = self.events[i].result
+                if isinstance(result, Page) and result.url == url:
+                    if result.document is not None:
+                        result = result.model_copy(update={"document": None, "source": i})
                     break
             else:
                 result = visit(url)

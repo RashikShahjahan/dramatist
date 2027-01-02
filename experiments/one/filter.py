@@ -11,8 +11,9 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from dramatist.common.records import save
-from dramatist.simulation.browsing import Failure, Revisit, Search
+from dramatist.simulation.browsing import Failure, Find, Revisit, Scroll, Search
 from dramatist.simulation.exploration import Trace, unique_fields
+from dramatist.simulation.reading import outcome
 
 from .replay import snapshots as replay_snapshots
 
@@ -69,6 +70,9 @@ def repetitions(trace):
             searches[term] += 1
             last_search[term] = step
         result = event.result
+        if isinstance(event.decision.action, (Scroll, Find)):
+            yield reasons
+            continue
         if isinstance(result, Failure):
             error, count = failures.get(result.url, (None, 0))
             count = count + 1 if error == result.error else 1
@@ -91,7 +95,7 @@ def fingerprint(snapshots):
         step = [
             past.visible(),
             event.decision.model_dump(mode="json", exclude_none=True),
-            event.result.model_dump(mode="json") if event.result else None,
+            outcome(event.result),
         ]
         signature.update(json.dumps(step, ensure_ascii=False, sort_keys=True).encode())
     return signature.hexdigest()

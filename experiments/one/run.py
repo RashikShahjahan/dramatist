@@ -89,7 +89,12 @@ def main():
                 while len(session.trace.events) < args.steps:
                     event = generate(session, prompt)
                     save(path, session.trace.model_dump(mode="json", exclude_none=True))
-                    print(event.model_dump_json(exclude_none=True), flush=True)
+                    print(
+                        event.model_dump_json(
+                            exclude_none=True, exclude={"result": {"document", "source"}}
+                        ),
+                        flush=True,
+                    )
             except (OSError, RuntimeError, ValueError) as exc:
                 parser.error(str(exc))
             return

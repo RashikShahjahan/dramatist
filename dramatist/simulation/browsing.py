@@ -5,11 +5,14 @@ import re
 import socket
 from html import escape
 from typing import Annotated, Literal
-from urllib.parse import parse_qs, unquote, urldefrag, urlencode, urljoin, urlsplit
+from urllib.parse import parse_qs, quote, urldefrag, urlencode, urljoin, urlsplit
 
 from pydantic import Field
 
+from dramatist.training.reference import one_tokenizer
+
 from .episodic import Record
+from .reading import Document, Failure, Link, Page, passage_ranges
 
 SEARCH_URL = "https://search.invalid/"
 
@@ -24,7 +27,17 @@ class Visit(Record):
     id: int = Field(strict=True, ge=1)
 
 
-Action = Annotated[Search | Visit, Field(discriminator="op")]
+class Scroll(Record):
+    op: Literal["scroll"]
+    direction: Literal["up", "down"]
+
+
+class Find(Record):
+    op: Literal["find"]
+    text: str = Field(pattern=r"\S", max_length=256)
+
+
+Action = Annotated[Search | Visit | Scroll | Find, Field(discriminator="op")]
 
 
 # Only v1 archive replay uses the original navigation vocabulary.
@@ -43,22 +56,6 @@ class Back(Record):
 
 
 LegacyAction = Annotated[Open | Revisit | Back, Field(discriminator="op")]
-
-
-class Link(Record):
-    label: str
-    url: str
-
-
-class Page(Record):
-    url: str
-    text: str
-    links: tuple[Link, ...] = ()
-
-
-class Failure(Record):
-    url: str
-    error: str
 
 
 class SearchUnavailable(RuntimeError):
@@ -189,9 +186,9 @@ def fetch(url):
     raise ValueError("Too many redirects")
 
 
-def reader_html(url, data):
-    """Build an inert reading view. No remote markup or resource loads reach Chromium."""
-    from bs4 import BeautifulSoup
+def read_page(url, data, tokenizer) -> Page | Failure:
+    """Index readable text, hyperlinks and headings before choosing a viewport."""
+    from bs4 import BeautifulSoup, NavigableString, Tag
 
     soup = BeautifulSoup(data, "html.parser")
     for tag in soup.select(
@@ -199,48 +196,75 @@ def reader_html(url, data):
         "picture, img, audio, video, canvas, embed, nav, aside, footer, [role=navigation]"
     ):
         tag.decompose()
-    soup = soup.find("main") or soup.find("article") or soup
-    # Move the reading window to the linked section before truncating it.
-    fragment = unquote(urlsplit(url).fragment)
-    if fragment:
-        target = soup.find(id=fragment) or soup.find("a", attrs={"name": fragment})
-        if target:
-            for element in [target, *target.parents]:
-                if element is soup:
-                    break
-                for sibling in list(element.previous_siblings):
-                    sibling.extract()
-    links = []
-    seen = set()
-    for anchor in soup.select("a[href]"):
-        label = anchor.get_text(" ", strip=True)
+    root = soup.find("main") or soup.find("article") or soup
+    base = urldefrag(url).url
+    blocks, links, headings = [], [], []
+    anchors = {}
+    position = 0
+    for node in root.descendants:
+        if type(node) is NavigableString:
+            text = re.sub(r"[^\S\n]+", " ", str(node)).strip()
+            text = re.sub(r"\n{3,}", "\n\n", text)
+            if text:
+                blocks.append(text)
+                position += len(text) + 1
+            continue
+        if not isinstance(node, Tag):
+            continue
+        name = node.get("id") or (node.get("name") if node.name == "a" else None)
+        if name:
+            anchors.setdefault(name, position)
+        if node.name in {"h1", "h2", "h3", "h4", "h5", "h6"}:
+            label = node.get_text(" ", strip=True)
+            if label:
+                name = name or f"one-section-{position}"
+                anchors.setdefault(name, position)
+                target = base + "#" + quote(name)
+                if len(target) <= 4096:
+                    headings.append(Link(label=label[:200], url=target))
+        if node.name != "a" or not node.has_attr("href"):
+            continue
+        label = node.get_text(" ", strip=True)
         if not label:
             continue
         try:
-            target = urljoin(url, anchor["href"])
+            target = urljoin(url, node["href"])
             parts = urlsplit(target)
             if parts.hostname == "duckduckgo.com" and parts.path == "/l/":
                 target = parse_qs(parts.query).get("uddg", [target])[0]
             check_url(target)
         except ValueError:
             continue
-        if target in seen or target.startswith(SEARCH_URL):
-            continue
-        seen.add(target)
-        links.append(f'<a href="{escape(target)}">{escape(label[:200])}</a>')
-        if len(links) == 30:
-            break
-    text = soup.get_text("\n", strip=True)[:4000]
-    return f"<main><pre>{escape(text)}</pre></main><nav>" + "<br>".join(links) + "</nav>"
+        if not target.startswith(SEARCH_URL):
+            links.append((position, Link(label=label[:200], url=target)))
+
+    text = "\n".join(blocks)
+    if not text:
+        return Failure(url=url, error="No readable text")
+    doc = Document(
+        text=text,
+        ranges=tuple(passage_ranges(text, tokenizer)),
+        links=links,
+        headings=headings,
+        anchors={k: v for k, v in anchors.items() if v < len(text)},
+    )
+    return doc.open(url)
+
+
+def render_page(page):
+    """Only inert text and validated links from the selected passage reach Chromium."""
+    links = [f'<a href="{escape(link.url)}">{escape(link.label)}</a>' for link in page.links]
+    return f"<main><pre>{escape(page.text)}</pre></main><nav>" + "<br>".join(links) + "</nav>"
 
 
 class BrowserGym:
     """The browser is offline. Only the validated fetcher can access the network."""
 
-    def __init__(self):
+    def __init__(self, tokenizer=None):
         import browsergym.core
         import gymnasium
 
+        self.tokenizer = tokenizer or one_tokenizer()
         self.env = gymnasium.make(
             "browsergym/openended",
             task_kwargs={"start_url": "about:blank", "goal": None},
@@ -295,9 +319,10 @@ class BrowserGym:
 
         try:
             final, data = fetch(check_url(url))
-            # A fragment-only goto never reaches the route handler. Render the
-            # section as a fresh document and keep its full URL for recall.
-            self.pending = (urldefrag(check_url(final)).url, reader_html(final, data))
+            view = read_page(check_url(final), data, self.tokenizer)
+            if isinstance(view, Failure):
+                return view
+            self.pending = (urldefrag(final).url, render_page(view))
         except (OSError, HTTPError, ValueError) as exc:
             return Failure(url=url, error=str(exc) if type(exc) is ValueError else "Network error")
         try:
@@ -311,7 +336,7 @@ class BrowserGym:
             )
             if not text.strip():
                 return Failure(url=final, error="No readable text")
-            return Page(url=final, text=text, links=links)
+            return view.model_copy(update={"text": text, "links": tuple(Link(**l) for l in links)})
         finally:
             self.pending = None
 

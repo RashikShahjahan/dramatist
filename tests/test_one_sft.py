@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 
 from tokenizers import Tokenizer, decoders, models, pre_tokenizers
 
-from dramatist.simulation.browsing import Failure, Page, SearchUnavailable
+from dramatist.simulation.browsing import Failure, Page, SearchUnavailable, read_page
 from dramatist.simulation.experience import (
     ASSISTANT,
     CONTEXT,
@@ -250,6 +250,35 @@ class LifeTests(unittest.TestCase):
             self.request().step(self.mind, None)
             self.assertTrue(teacher.call_args.args[0].endswith(life.window.request()))
             self.assertNotIn("life-001", teacher.call_args.args[0])
+
+    def test_progressive_journal_restores_page_without_reobserving(self):
+        page = read_page(B, "clouds " * 240 + "hidden ending", self.codec.tokenizer)
+        browser = Mock(return_value=page)
+        moves = [
+            SEARCH,
+            VISIT,
+            {"op": "scroll", "direction": "down"},
+            {"op": "find", "text": "ending"},
+        ]
+        answers = [
+            (compact({"thought": f"read {i}", "action": a}), {}) for i, a in enumerate(moves)
+        ]
+        with (
+            patch("experiments.one.collect.sol", side_effect=answers) as sol,
+            patch("experiments.one.collect.search", return_value=PAGES[0]),
+        ):
+            for _ in moves:
+                self.request().step(self.mind, browser)
+        browser.assert_called_once_with(B)
+        for call in sol.call_args_list:
+            self.assertNotIn("hidden ending", call.args[0])
+        life = self.restore()
+        self.assertIn("hidden ending", life.window.request())
+        self.assertEqual(life.trace.current.passage, page.passages)
+        self.assertEqual(life.trace.current.source, 1)
+        self.assertEqual(
+            self.db.execute("SELECT count(*) FROM log WHERE kind='observe'").fetchone()[0], 2
+        )
 
     def test_resume_rollovers_loss_and_lineage_filter(self):
         life = self.restore()

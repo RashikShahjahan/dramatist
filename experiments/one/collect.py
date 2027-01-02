@@ -149,7 +149,7 @@ def collect(folder, db, plan, codec, *, limit=None, retry_invalid=False, extra_w
     def visit(url):
         nonlocal browser
         if browser is None:
-            browser = BrowserGym()
+            browser = BrowserGym(codec.tokenizer)
         return browser.visit(url)
 
     active = []
