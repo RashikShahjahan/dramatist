@@ -30,10 +30,14 @@ def pack_loss(model, pack):
     return selected_loss(model, mx.concatenate(hidden), mx.array(np.concatenate(labels)))
 
 
-def window_loss(model, pack):
+def window_loss(model, pack, *, window_block=None):
     """One fixed-width window, including the final position and all masked history."""
     ((ids, positions),) = pack
-    hidden = model.model(mx.array(ids)[None], window=len(ids) > 8192)[0]
+    hidden = model.model(
+        mx.array(ids)[None],
+        window=len(ids) > 8192 or window_block is not None,
+        window_block=window_block,
+    )[0]
     return selected_loss(model, hidden[mx.array(positions)], mx.array(ids[positions + 1]))
 
 

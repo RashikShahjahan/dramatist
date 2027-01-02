@@ -30,12 +30,13 @@ audit = ["dramatist[modal]", "inspect-ai==0.3.298", "inspect-petri==3.2.0", "pet
 dramatist = "dramatist.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["dramatist*", "characters", "partners", "configs", "experiments.zero", "experiments.one"]
+include = ["dramatist*", "characters", "partners", "configs", "experiments.zero", "experiments.one", "experiments.one.autoresearch"]
 
 [tool.setuptools.package-data]
 "characters" = ["**/*.md", "**/*.json", "**/*.py"]
 "partners" = ["**/*.md", "**/*.json", "**/*.py"]
 "configs" = ["**/*.md", "**/*.json"]
+"experiments.one.autoresearch" = ["*.md"]
 "experiments.zero" = ["rl/*.json", "rl/*.md", "audit_radar.html", "original_snapshot.json"]
 "dramatist.chat" = ["*.html", "*.css", "*.js", "dist/*.html", "dist/assets/*"]
 

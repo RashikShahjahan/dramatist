@@ -248,13 +248,15 @@ class Backbone(nn.Module):
         self.layers = [Block(args, kind) for kind in args.layer_types]
         self.norm = nn.RMSNorm(args.hidden_size, eps=args.rms_norm_eps)
 
-    def __call__(self, tokens, *, keep_layers=0, cache=None, window=False):
+    def __call__(self, tokens, *, keep_layers=0, cache=None, window=False, window_block=None):
         if cache is not None and self.training:
             raise ValueError("Call model.eval() before using a prompt cache")
         h = self.embed_norm(self.embed_tokens(tokens) * self.embed_scale)
         for i, layer in enumerate(self.layers):
             if self.training and window:
-                if "linear_attn" in layer:
+                if window_block is not None:
+                    h = window_block(layer, h)
+                elif "linear_attn" in layer:
                     h = checkpoint(layer)(h, window=True)
                 else:
                     h = layer(h, window=True)

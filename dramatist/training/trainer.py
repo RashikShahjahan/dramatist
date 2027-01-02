@@ -25,6 +25,30 @@ def prepare_model(model, dtype=mx.bfloat16):
     model.train()
 
 
+def train_step(model, loss_grad, batch, master, update, state, step, lr):
+    """One complete MLX update shared by production and the benchmark."""
+    tokens = sum(len(pos) for pack in batch for _, pos in pack)
+    grads, loss = None, 0.0
+    for pack in batch:
+        value, grad = loss_grad(model, pack)
+        loss = loss + value
+        if grads is None:
+            grads = tree_map(lambda g: g.astype(mx.float32), grad)
+        else:
+            grads = tree_map(lambda acc, g: acc + g, grads, grad)
+        mx.eval(loss, grads)
+        del grad
+    mean = loss.item() / tokens
+    finite = mx.stack([mx.isfinite(g).all() for _, g in tree_flatten(grads)])
+    if not math.isfinite(mean) or not finite.all().item():
+        raise FloatingPointError(f"Nonfinite loss or gradients at step {step}")
+    master, weights = update(master, grads, mx.array(tokens), mx.array(lr))
+    model.update(weights)
+    mx.eval(weights, master, state)
+    del grads
+    return master, mean, tokens
+
+
 def train(args, source, packs, valid, *, loss_fn=pack_loss):
     with training_run(args, "sft", backend="mlx", method="full_sft") as run:
         return _train(args, source, packs, valid, run, loss_fn)
@@ -61,27 +85,11 @@ def _train(args, source, packs, valid, run, loss_fn):
         for start in range(0, len(packs), args.batch_size):
             started = time.perf_counter()
             batch = packs[start : start + args.batch_size]
-            tokens = sum(len(pos) for pack in batch for _, pos in pack)
-            grads, loss = None, 0.0
-            for pack in batch:
-                value, grad = loss_grad(model, pack)
-                loss = loss + value
-                if grads is None:
-                    grads = tree_map(lambda g: g.astype(mx.float32), grad)
-                else:
-                    grads = tree_map(lambda acc, g: acc + g, grads, grad)
-                mx.eval(loss, grads)
-                del grad
-            mean = loss.item() / tokens
-            finite = mx.stack([mx.isfinite(g).all() for _, g in tree_flatten(grads)])
-            if not math.isfinite(mean) or not finite.all().item():
-                raise FloatingPointError(f"Nonfinite loss or gradients at step {step + 1}")
             step += 1
             lr = args.learning_rate * lr_factor(step, total)
-            master, weights = update(master, grads, mx.array(tokens), mx.array(lr))
-            model.update(weights)
-            mx.eval(weights, master, state)
-            del grads
+            master, mean, tokens = train_step(
+                model, loss_grad, batch, master, update, state, step, lr
+            )
             processed = sum(len(ids) for pack in batch for ids, _ in pack)
             elapsed = time.perf_counter() - started
             rate = processed / elapsed

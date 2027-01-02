@@ -144,6 +144,10 @@ logs and macOS swap. Each epoch writes `epoch-N`. A mid-epoch cap writes
 
 ### Mac performance
 
+Use the [Codex research prompts and benchmark CLI](autoresearch/README.md)
+to compare implementations on fixed synthetic workloads without changing
+the training recipe or reading pilot data.
+
 For full windows the trainer reuses the forward results of both full
 attention layers during backpropagation. It recomputes their feed-forward
 parts. In the eight DeltaNet layers, MLX evaluates the eight independent
