@@ -1,7 +1,8 @@
 # One
 
-The [simulator guide](../experiments/one/README.md) covers the first working
-milestone, including how to run, inspect and resume a text-only trace.
+The [simulator guide](../experiments/one/README.md) covers the working
+text-only runner. The [64K pipeline design](one-pipeline.md) describes
+the next generation, training and deployment system.
 
 *One is the internal project name. The character starts unnamed and can
 choose its own name after discovering the concept. It never sees this brief
@@ -62,7 +63,9 @@ investigate, change its mind, or wander off.
 
 ## What stays with it
 
-Beyond its immediate train of thought, the graph is its only memory.
+The active context holds the current train of thought. Beyond it, the graph
+is the only way older experiences come back to mind spontaneously. The
+browser can also restore a page when One chooses an available destination.
 The subconscious runs mechanically. It uses an embedding encoder, a
 lightweight sentiment classifier, and numerical rules. It makes no calls
 to a generative model. The same process runs during data generation and
@@ -137,10 +140,11 @@ Keep both coordinates within [−1, +1].
 
 ## Post-training
 
-Start from an existing language model. The unit of training is a decision
-in context. The model produces a private thought and, when it chooses to
-act, one web action. The graph, mood, and browser state carry across
-training examples. Cutting a trace into windows never resets the character.
+Start from Olmicro 275M Base. Each supervised example is a continuous
+65,536-token window from one life, with loss on new decisions throughout.
+Every decision contains a private thought and at most one web action.
+The graph, mood and browser persist across windows, including after an
+experience has left the model's context.
 
 ### Internet environment
 
@@ -168,9 +172,11 @@ Dramatist exposes two operations through a small adapter over
 | `visit(id)` | Follow a link or return to a destination from recent experience or recall. |
 
 Each step has its own numbered list of destinations. Start with the current
-links, then add recent result URLs and recalled sources, merging duplicates.
+links, then add result URLs from the last four decisions and recalled sources,
+merging duplicates. Seeing an older URL in the long context grants no
+additional browsing permission.
 The model chooses a number from this list. It never supplies a URL or sees
-the browser history. A recent or recalled destination restores its latest
+the complete browser archive. A recent or recalled destination restores its latest
 successful observation if available, including saved search results. A new
 link loads through the read-only browser. A fresh search always uses the
 search worker.
@@ -193,60 +199,32 @@ observations. Keep browser chat, task metadata, and elapsed time hidden.
 
 ### SFT data generation
 
-Generate trajectories of **50 thoughts by default**, including any supplied
-opening or saved prefix. Each thought can have one optional web action.
-The first test is whether One can follow an idea for several thoughts
-without a new observation, make an association, and decide for
-itself whether to explore further.
+Use the [continuous-life pipeline](one-pipeline.md) for the proposed SFT
+run. Generate one decision at a time with GPT-6.2 Sol. Give the teacher
+the same rolling experience that the student will receive in deployment.
+Keep MiniLM, sentiment, mood and sampled recall in the simulator.
 
-Use GPT-6.2 Sol as the teacher, Olmicro 275M Base as the student and
-MiniLM for semantic matching. Each teacher call produces one decision
-for one trajectory. Independent trajectories can run concurrently.
+The current runner's 50-thought default is useful for short experiments.
+Its traces support offline sizing and regression tests. Generate fresh
+long-context lives for training.
 
 #### Sample starting states
 
-Begin with empty graphs and save snapshots as the teacher explores the
-real web through BrowserGym. Use snapshots from the offline filter to start subsequent
-trajectories. Preserve the recent thoughts, graph, activation, mood, browser
-history, current page, and exact observation together. Never invent a
-backstory to fill a gap in coverage.
-
-Assign each trajectory one primary sampling category, even when several
-apply. These are initial targets for the pilot.
-
-| Starting state | Share | What it lets us observe |
-| --- | ---: | --- |
-| Empty graph | 10% | Spontaneous first thoughts and queries |
-| Search results | 15% | What catches One's attention |
-| Webpage | 20% | How One interprets a discovery |
-| Recalled memories without a new observation | 20% | Association, imagination, and reflection |
-| Ongoing exploration | 20% | Sustained interest, tangents, and revisits |
-| Controlled mood variation | 10% | The effect of valence and arousal |
-| Conflicting observations | 5% | Uncertainty, investigation, and belief revision |
-
-For the mood examples, replay the same decision with different combinations
-of valence and arousal. Hold the observation, recent thoughts, and recalled
-memories fixed for that first decision. Resume normal mood and recall
-dynamics afterward. Everywhere else, let the simulator determine mood.
+Start independent lives with empty graphs at the resting mood. Continue
+each life through multiple context windows. Sample experience at different
+depths by assigning [lifetimes in windows](one-pipeline.md#pilot-population)
+before generation. Use saved checkpoints for continuation and matched
+behavioural probes. Never invent a backstory to meet a coverage target.
 
 #### Generate one step at a time
 
-1. Give Sol a fixed description of the temperament, private voice,
-   capabilities, and knowledge boundaries. Supply only the recent thoughts,
-   current web observation, available destinations, recalled memories with
-   origins, and mood.
-   Hide the sampling category, full graph, observer history, and future
-   observations.
-2. Generate one complete thought followed by at most one web action.
-   End the model output after the thought if it stands alone. There is no quota
-   for searches, no required conclusion, and no prompt to perform a
-   particular behaviour.
-3. Validate the action against the visible state before executing it.
-   Resolve a visit against this step’s destination list. Record the exact
-   observation or error and its source URL for both fresh and cached reads.
-4. Run the mechanical subconscious on the thought and any new observation.
-   Record the resulting memory, activation, and mood changes. Supply the
-   updated state before the next thought, even when the browser stayed idle.
+The first step starts with no page, memories, suggested question or
+opening line. Supply a complete visible state at the start of a window.
+Then alternate decisions with [simulator updates](one-pipeline.md#experience-format).
+Keep teacher instructions, observer history, hidden graph and sampling
+labels outside the experience. Let the thought determine whether to act.
+Validate the action, obtain any result, then update memory, mood and
+recall even when the browser stays idle.
 
 For example, after reading that some deep-sea animals produce light, One
 might recall that sunlight cannot reach parts of the ocean. Each row below
@@ -284,44 +262,26 @@ thin. Keep these labels out of the teacher prompt.
 
 #### Export for supervised fine-tuning
 
-Group each source trace with all continuations and mood variants derived
-from it. Assign whole groups to training, validation, or held-out evaluation
-before cutting windows. Count shared prefixes and overlapping targets only
-once. Keep the full replay trace separate from the student data.
-
-Use the same ordered format in training and live use. A step contains the
-available state, then the thought, then an optional action. End the step
-explicitly so the student can learn when to stop without browsing.
-
-| Treatment | Fields |
-| --- | --- |
-| Input only | Recent context, observations, current destination IDs and URLs, recalled memories and origins, valence and arousal |
-| Supervised targets | New thought, any inference or invention tag, optional search query or visit ID with its action, termination tokens |
-| Excluded | Teacher instructions, filter metadata, sampling labels, full graph, observer archive |
+Split whole lives and their descendants before exporting. Keep the observer
+archive separate. Train only on closed 64K windows. Rebuild up to 16,384
+tokens of recent context at rollover and mask all reused decisions. Count
+each new thought, origin, optional action and end token once. The
+[window algorithm](one-pipeline.md#window-boundaries) also governs live use.
 
 #### Pilot and scale
 
-In a length comparison, 50 Sol B trajectories continued from 20
-to 50 thoughts under the original navigation format. Successful returns
-to previously read web pages rose from 9 in 970 generated decisions to
-50 in the next 1,500. Of those later returns, 46 used ordinary links.
-These counts precede filtering and the switch to two actions.
+An earlier Sol B comparison found 9 successful page returns in the first
+970 generated decisions and 50 in the next 1,500 when 50 traces continued
+from 20 to 50 thoughts. Of those later returns, 46 used ordinary links.
+These counts predate filtering and the two-action format. They motivate
+tracking returns by depth and by how the destination became available.
 
-| Planning scenario | Trajectories | Thoughts per trajectory | Total thoughts | Estimated supervised tokens |
-| --- | ---: | ---: | ---: | ---: |
-| Pilot | 300 | 50 | 15,000 | ~585K |
-| Production | 20,000 | 50 | 1,000,000 | ~39M |
-
-These scenarios keep the original trajectory counts for comparison.
-They assume full, unseeded trajectories and about 39 supervised tokens
-per decision from the earlier Sol B sample, before filtering or splits.
-Exclude supplied seeds and shared prefixes from the training count.
-Measure acceptance by category, token yield with the new action format,
-throughput and cost. Train a pilot checkpoint and evaluate it
-on held-out states for unsupported knowledge, independent thought, memory
-use, mood sensitivity, and repetitive browsing. Use those results to decide
-whether to scale. Evaluate knowledge leakage explicitly because the base
-model already carries world knowledge.
+The proposed pilot covers 60 independent lives and 300 closed windows,
+including validation and held-out lives. Qualify the full loop first.
+Measure actual supervised tokens, teacher cost, continuity across rollovers
+and use of memories older than context before setting production volume.
+See the [sizing replay](one-pipeline.md#offline-sizing) and
+[acceptance checks](one-pipeline.md#qualification-and-evaluation).
 
 Keep character prompts and settings in `characters/one/`, generation and
 evaluation scripts in `experiments/one/`, and reusable simulator and

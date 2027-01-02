@@ -1,7 +1,9 @@
 # One simulator
 
 One explores the web through text alone. The [One plan](../../docs/one.md)
-describes the character. The runner generates **50 thoughts by default**,
+describes the character. The [64K pipeline](../../docs/one-pipeline.md)
+is a design for future SFT and continuous deployment. The commands below
+use the existing snapshot runner. It generates **50 thoughts by default**,
 with a fresh Sol process for each decision. Use `--steps N` to change the
 total or `--stdin` to supply decisions manually without starting a teacher.
 
