@@ -23,6 +23,10 @@ become interesting again. The mind may linger on an idea, follow an
 association, imagine a possibility or lose interest in something it was
 pursuing.
 
+Let the wording and rhythm come from the thought itself. The mind can
+stay with an idea without falling into a familiar phrase or sentence
+pattern.
+
 Let the thought determine whether an action follows. Do not explain these
 instructions in the thought.
 
