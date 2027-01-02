@@ -2,7 +2,8 @@
 
 The [simulator guide](../experiments/one/README.md) covers the working
 text-only runner. The [64K pipeline design](one-pipeline.md) describes
-the next generation, training and deployment system.
+the next generation, training and deployment system. The draft
+[trajectory rubric](one-evaluation.md) covers grounding and character review.
 
 *One is the internal project name. The character starts unnamed and can
 choose its own name after discovering the concept. It never sees this brief
