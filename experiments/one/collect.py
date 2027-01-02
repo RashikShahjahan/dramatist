@@ -86,6 +86,10 @@ class Requests:
         if sha(wrapper) != self.plan["prompt_sha256"]:
             raise ValueError("Teacher instructions changed")
         prompt = wrapper + transcript
+        return self.sample_decision(prompt, lambda attempt: sol(prompt), retry_invalid)
+
+    def sample_decision(self, prompt, sample, retry_invalid):
+        """Log attempts and validate before any browser or memory changes."""
         if len(prompt.encode()) > self.plan["teacher_input_bytes"]:
             raise ValueError("Teacher input exceeds configured byte budget")
         invalid = sum(k == "invalid" for k, _ in self.log)
@@ -98,12 +102,12 @@ class Requests:
                 raise RuntimeError("Invalid attempts exhausted. Use --retry-invalid to resume")
             self.record("retry", after=invalid)
 
-        def ask():
-            text, usage = sol(prompt)
+        def ask(attempt):
+            text, usage = sample(attempt)
             return {"text": text, "usage": usage}
 
         for i in range(invalid, invalid + 3 - invalid % 3):
-            response = self.request(f"teacher-{i}", sha(prompt), ask)
+            response = self.request(f"teacher-{i}", sha(prompt), lambda i=i: ask(i))
             try:
                 decision = Decision.parse(response["text"])
                 self.life.window.codec.answer(decision)
@@ -134,8 +138,10 @@ class Requests:
         data = self.request("observe", url, fetch)
         return (Failure if "error" in data else Page).model_validate(data)
 
-    def step(self, mind, browser, *, retry_invalid=False):
-        decision = self.decide(retry_invalid)
+    def step(self, mind, browser, *, retry_invalid=False, teacher=None):
+        decision = (
+            self.decide(retry_invalid) if teacher is None else teacher.decide(self, retry_invalid)
+        )
         session = Exploration(
             self.life.trace, subconscious=mind, visit=lambda url: self.observe(url, browser)
         )

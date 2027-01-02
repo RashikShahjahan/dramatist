@@ -116,7 +116,10 @@ def manifest(seed, population, web, teacher_input_bytes):
 
 
 def initialize(folder, **options):
-    plan = manifest(**options)
+    return create_journal(folder, manifest(**options))
+
+
+def create_journal(folder, plan):
     folder.mkdir(parents=True, exist_ok=False)
     with closing(sqlite3.connect(folder / "journal.db")) as db, db:
         db.executescript("""

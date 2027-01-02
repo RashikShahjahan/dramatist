@@ -192,7 +192,7 @@ class Window:
         self.length = best
         self.number += 1
 
-    def prepare(self, trace):
+    def prepare(self, trace, *, force_rollover=False):
         """Prepare exactly once per state. Return the just-closed window, if any."""
         if self.pending is not None:
             raise ValueError("Decision already pending")
@@ -201,7 +201,7 @@ class Window:
         prompt = self.codec.input(message)
         available = self.capacity - RESERVE - len(prompt.ids)
         closed = None
-        if self.pairs and self.length > available:
+        if self.pairs and (force_rollover or self.length > available):
             closed = self.pack()
             self._retain(available, opening)
             if self.state is None:

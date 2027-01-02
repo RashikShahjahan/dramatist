@@ -5,6 +5,31 @@ describes the character. Use the continuous runner for [64K SFT
 collection](../../docs/one-pipeline.md). The [snapshot runner](#run-an-autonomous-trajectory)
 remains available for short experiments and historical comparisons.
 
+## Evaluate Inkling 2 Mini
+
+For a paired 50-decision [prompt comparison](../../docs/one-inkling.md),
+use the Chromium setup below, install the `one` and `inkling` extras and
+sign in to Tinker. Both commands use the free Inkling sampler. They can
+send queries to the isolated Sol search worker and visit public pages.
+
+```sh
+python -m experiments.one.inkling runs/inkling-original --life 3 --baseline
+python -m experiments.one.inkling runs/inkling-revised --life 3
+```
+
+Choose the same qualification seed with `--life 1`, `2` or `3` (default).
+Each directory holds one independent life. Repeat the command to resume.
+After three invalid responses, add `--retry-invalid` for three more
+attempts from the saved state. Use a new directory if the prompt changes.
+The [reminder](../../characters/one/inkling.md) follows the transcript
+only in Inkling's input. The original prompt and Sol collection stay
+unchanged. Inkling can reach its own token limit before the student.
+The journal records those earlier context changes for replay.
+
+Keep the directory private. Review `trace.json`, `flags.json` and the
+attempts in `journal.db` with the [rubric](../../docs/one-evaluation.md).
+These are evaluation runs. Keep them separate from SFT exports.
+
 ## Continuous SFT collection
 
 Use the Python, Codex and Chromium [setup below](#run-an-autonomous-trajectory).
