@@ -49,6 +49,19 @@ def _scan(q, k, v, g, beta):
 def _backward(inputs, cotangents, outputs):
     """Differentiate the readout. The saved states are private to the scan."""
     _, states = outputs
+    # Bound FP32 temporaries at 64K without cutting the recurrence or its
+    # gradients. Heads are independent, so each group sees the entire window.
+    _, length, heads, _ = inputs[0].shape
+    if length > 8192 and heads > 2:
+        pieces = []
+        for i in range(0, heads, 2):
+            part = [x[:, :, i : i + 2] for x in inputs]
+            pieces.append(_head_grads(part, cotangents[0][:, :, i : i + 2], states[:, i : i + 2]))
+        return tuple(mx.concatenate(gs, axis=2) for gs in zip(*pieces, strict=True))
+    return _head_grads(inputs, cotangents[0], states)
+
+
+def _head_grads(inputs, dy, states):
     batch, length, heads, dim = inputs[0].shape
     count = states.shape[2]
     pad = _CHUNK * count - length
@@ -64,7 +77,7 @@ def _backward(inputs, cotangents, outputs):
         return x.reshape(original.shape).astype(original.dtype)
 
     q, k, v, g, beta = map(chunks, inputs)
-    dy = chunks(cotangents[0])
+    dy = chunks(dy)
     # The update is u_i = beta_i * residual_i. Within each chunk,
     # (I + lower @ diag(beta)) residual = v - (start * k) @ state_in.T.
     # Mask before exp to prevent overflow above the diagonal.

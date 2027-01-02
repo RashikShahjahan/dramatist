@@ -26,7 +26,8 @@ from dramatist.simulation.experience import (
     project,
 )
 from dramatist.simulation.exploration import Decision
-from dramatist.training.one import read_windows
+from dramatist.training.one import read_export, read_windows
+from experiments.one import train_mac
 from experiments.one.collect import Requests, collect, sol
 from experiments.one.journal import Life, initialize, manifest, verify
 from experiments.one.publish import publish
@@ -273,6 +274,11 @@ class LifeTests(unittest.TestCase):
         path = self.folder / "accepted/qualification.jsonl"
         windows = list(read_windows(path, self.codec.tokenizer))
         self.assertEqual(len(windows), 2)
+        train, valid = read_export(path.parent, self.codec.tokenizer, smoke=True)
+        self.assertEqual(train[0][1].tolist(), windows[0][1].tolist())
+        self.assertEqual(valid[0][1].tolist(), windows[1][1].tolist())
+        with self.assertRaisesRegex(ValueError, "train split"):
+            read_export(path.parent, self.codec.tokenizer, smoke=False)
         audit = (path.parent / "spans.jsonl").read_text().splitlines()
         owners = []
         for raw, (ids, pos) in zip(audit, windows, strict=True):
@@ -318,6 +324,35 @@ class LifeTests(unittest.TestCase):
         self.assertEqual(report["counts"]["published"], 0)
         for row in report["lives"][:2]:
             self.assertTrue(row["duplicates"][0]["cross_split"])
+
+    def test_mac_plan_uses_only_the_published_train_and_validation_windows(self):
+        for root, split in zip(self.plan["roots"], ("train", "validation", "heldout"), strict=True):
+            root["split"] = split
+            life = self.restore(root)
+            self.append(life, split)
+            self.fill(life)
+        report = self.publish("pilot")
+        data = self.folder / "pilot"
+        (data / "heldout.jsonl").write_text("sealed")
+        with (
+            patch.object(train_mac, "load_codec", return_value=self.codec),
+            patch.object(train_mac, "run", side_effect=AssertionError),
+            patch("sys.stdout", io.StringIO()) as out,
+        ):
+            train_mac.main([str(data), "--plan-only", "--epochs", "3", "--max-steps", "2"])
+        plan = json.loads(out.getvalue())
+        self.assertEqual(plan["updates"], 2)
+        self.assertEqual(plan["context"], CONTEXT)
+        self.assertEqual(plan["train_targets_per_epoch"], report["splits"]["train"]["targets"])
+        self.assertEqual(plan["validation_targets"], report["splits"]["validation"]["targets"])
+        with self.assertRaisesRegex(ValueError, "qualification split"):
+            read_export(data, self.codec.tokenizer, smoke=True)
+        path = data / "train.jsonl"
+        row = json.loads(path.read_text())
+        row["ids"][row["positions"][0] + 1] = 23
+        path.write_text(compact(row))
+        with self.assertRaisesRegex(ValueError, "export summary"):
+            read_export(data, self.codec.tokenizer, smoke=False)
 
     def test_stall_does_not_block_other_lives(self):
         responses = [RuntimeError("offline"), ('{"thought":"hmm"}', {}), ('{"thought":"yes"}', {})]

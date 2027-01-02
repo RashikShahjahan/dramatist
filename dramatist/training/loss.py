@@ -27,8 +27,17 @@ def pack_loss(model, pack):
             labels.append(ids[pos + 1])
         h = model.model(mx.array(x), keep_layers=keep)
         hidden.append(h.reshape(-1, h.shape[-1])[mx.array(np.concatenate(indices))])
-    hidden, labels = mx.concatenate(hidden), mx.array(np.concatenate(labels))
+    return selected_loss(model, mx.concatenate(hidden), mx.array(np.concatenate(labels)))
 
+
+def window_loss(model, pack):
+    """One fixed-width window, including the final position and all masked history."""
+    ((ids, positions),) = pack
+    hidden = model.model(mx.array(ids)[None], window=len(ids) > 8192)[0]
+    return selected_loss(model, hidden[mx.array(positions)], mx.array(ids[positions + 1]))
+
+
+def selected_loss(model, hidden, labels):
     def cross_entropy(states, targets):
         logits = model.lm_head(states)
         if mx.default_device() == mx.gpu:

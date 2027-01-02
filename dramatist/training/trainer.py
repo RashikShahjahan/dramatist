@@ -1,3 +1,4 @@
+import json
 import math
 import random
 import time
@@ -24,12 +25,12 @@ def prepare_model(model, dtype=mx.bfloat16):
     model.train()
 
 
-def train(args, source, packs, valid):
+def train(args, source, packs, valid, *, loss_fn=pack_loss):
     with training_run(args, "sft", backend="mlx", method="full_sft") as run:
-        _train(args, source, packs, valid, run)
+        return _train(args, source, packs, valid, run, loss_fn)
 
 
-def _train(args, source, packs, valid, run):
+def _train(args, source, packs, valid, run, loss_fn):
     # Avoid holding on to large freed buffers between variable-length packs.
     mx.set_cache_limit(512 * 2**20)
     mx.random.seed(args.seed)
@@ -41,7 +42,7 @@ def _train(args, source, packs, valid, run):
     master = tree_map(lambda p: p.astype(mx.float32), model.trainable_parameters())
     count = sum(p.size for _, p in tree_flatten(master))
     update, state = make_update(master)
-    loss_grad = nn.value_and_grad(model, pack_loss)
+    loss_grad = nn.value_and_grad(model, loss_fn)
     total = args.epochs * math.ceil(len(packs) / args.batch_size)
     if args.max_steps:
         total = min(total, args.max_steps)
@@ -82,8 +83,12 @@ def _train(args, source, packs, valid, run):
             mx.eval(weights, master, state)
             del grads
             processed = sum(len(ids) for pack in batch for ids, _ in pack)
-            rate = processed / (time.perf_counter() - started)
+            elapsed = time.perf_counter() - started
+            rate = processed / elapsed
             metrics = sft_metrics(step, epoch, mean, tokens, lr, rate, mx.get_peak_memory())
+            metrics["train/step_seconds"] = elapsed
+            metrics["train/targets_per_second"] = tokens / elapsed
+            print(json.dumps(metrics), flush=True)
             if step == total or start + len(batch) == len(packs):
                 break
             run.log(metrics)
@@ -92,9 +97,12 @@ def _train(args, source, packs, valid, run):
         val_loss = None
         if valid:
             val_loss = sum(
-                pack_loss(model, group).item() for _, group in groups_for_pack(valid)
+                loss_fn(model, group).item() for _, group in groups_for_pack(valid)
             ) / sum(len(w[1]) for w in valid)
+            if not math.isfinite(val_loss):
+                raise FloatingPointError(f"Nonfinite validation loss at step {step}")
             metrics["validation/loss"] = val_loss
+            print(f"Validation loss: {val_loss:.8f}", flush=True)
         run.log(metrics)
         dest = args.output / (
             f"epoch-{epoch}" if start + len(batch) >= len(packs) else f"step-{step}"
@@ -115,4 +123,4 @@ def _train(args, source, packs, valid, run):
             },
         )
         if step == total:
-            break
+            return dest, val_loss

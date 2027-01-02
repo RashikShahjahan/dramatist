@@ -88,7 +88,8 @@ For the prompt-only baseline, omit `--sft runs/sft/epoch-1`.
 
 [One](experiments/one/README.md) is a text-only character that starts with an
 empty memory graph. Its [continuous SFT pipeline](experiments/one/README.md#continuous-sft-collection)
-collects and filters 64K windows. The short runner defaults to 50 thoughts.
+collects and filters 64K windows for [Mac training](experiments/one/README.md#train-on-apple-silicon).
+The short runner defaults to 50 thoughts.
 Each thought can stand alone, search the web or visit a numbered
 destination from current links, recent experience or recalled memories.
 

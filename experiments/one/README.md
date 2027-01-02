@@ -91,6 +91,84 @@ trailing newlines and padding are masked. Only the new decision JSON
 and its end marker contribute to loss. Keep qualification data separate
 from pilot splits and leave held-out data sealed during model selection.
 
+## Train on Apple Silicon
+
+Use Python 3.12 on an Apple Silicon Mac with Metal. Install the training
+dependencies with `uv pip install -e '.[one,train]'`. Give the trainer a
+single **filter export directory** containing `summary.json` and the
+accepted shards. Keep the private journal and earlier exports separate.
+
+First, check a qualification export with at least two closed windows.
+The plan checks the tokenizer, window signatures, decision counts and
+loss masks. It can fetch the pinned tokenizer but loads no weights,
+starts no W&B run and writes no checkpoint.
+
+```sh
+python -m experiments.one.train_mac runs/one-review-3 --smoke --plan-only
+WANDB_MODE=disabled python -m experiments.one.train_mac runs/one-review-3 \
+  --smoke --output runs/one-mac-smoke
+```
+
+`--smoke` trains once on the first qualification window, evaluates the
+second and reloads the saved checkpoint to repeat that loss. A successful
+check writes `smoke.json`. These two windows can belong to the same life.
+This checks the training path and gives no estimate of generalization.
+
+For a pilot export with both `train.jsonl` and `validation.jsonl`, use
+
+```sh
+python -m experiments.one.train_mac runs/one-pilot-review --plan-only
+WANDB_MODE=offline python -m experiments.one.train_mac runs/one-pilot-review \
+  --output runs/one-mac-pilot
+```
+
+Check the accepted counts in the plan. A partial export trains only on
+the windows it contains. The trainer never opens `heldout.jsonl`. It shuffles
+only training windows and preserves each 65,536-position input, including
+masked overlap. Each microbatch has one window. `--batch-size` sets the
+number accumulated per update (default 1). Gradients are normalized by
+the total number of new supervised tokens.
+
+The initial settings are one epoch, peak rate 5e-5 and seed 42. Override
+them with `--epochs`, `--learning-rate` and `--seed`. `--max-steps` caps
+updates and shortens the warmup and cosine schedule. Use a fresh output
+directory for each run. The [MLX trainer](../../docs/training.md#training-settings)
+updates all 275M parameters in BF16 with FP32 master weights and AdamW
+state. It downloads the pinned base or verifies a local copy given by
+`--model`. It prints step time, memory, throughput and loss and follows
+the usual [W&B settings](../../docs/training.md#training-metrics).
+
+Allow about 533 MiB per standalone checkpoint plus room for the base,
+logs and macOS swap. Each epoch writes `epoch-N`. A mid-epoch cap writes
+`step-N`. These are model exports without optimizer recovery state.
+
+### Mac performance
+
+For full windows the trainer reuses the forward results of both full
+attention layers during backpropagation. It recomputes their feed-forward
+parts. In the eight DeltaNet layers, MLX evaluates the eight independent
+heads in pairs, then concatenates them in their original order before
+the output projection. Every head sees the full window. The parameter
+shapes, saved checkpoint layout and inference path stay the same.
+The trainer uses the existing MLX and MLX-LM kernels. Its 5 GiB MLX
+memory setting guides scheduling and actual peak usage can exceed it.
+
+A synthetic 65,536-position update with 2,289 supervised tokens on a
+16 GB M4 took 111.6 seconds with whole-block recomputation and 94.7
+seconds with the changes above. Peak MLX memory was 12.5 and 11.8 GB
+respectively. Both runs started from the same base and had identical
+initial loss. Grouping the BF16 operations changes rounding during the
+backward pass. Post-update loss on the second synthetic window was
+0.42759 and 0.42781 respectively. Each checkpoint reproduced its own
+loss after reload. These timings exclude validation and saving.
+
+A repeat with two consecutive synthetic updates took 102.1 seconds
+and 131.3 seconds. The second update retained the FP32 master weights
+and AdamW state. Peak MLX memory reached 15.1 GB and macOS used swap.
+Available disk space fell from 3.6 GiB to about 620 MiB during the run.
+The first-step comparison does not establish sustained throughput or
+training quality. Check free space and memory pressure before a pilot.
+
 ## Run an autonomous trajectory
 
 Use Python 3.12 with the project virtual environment active and a signed-in

@@ -1,6 +1,7 @@
 """Regression tests for the MLX recurrence, packed loss, and compiled optimizer."""
 
 import unittest
+from dataclasses import replace
 
 import mlx.core as mx
 import mlx.optimizers as optim
@@ -188,6 +189,73 @@ class TestMetal(unittest.TestCase):
             self.assertLess(
                 mx.linalg.norm(a - b).item(), 0.01 * mx.linalg.norm(b).item() + 1e-6, name
             )
+
+    def test_blocked_causal_attention_and_gradients(self):
+        mx.random.seed(71)
+        xs = [mx.random.normal((1, 2, 331, 128)) for _ in range(3)]
+        dy = mx.random.normal(xs[0].shape)
+        scale = 128**-0.5
+
+        def direct(q, k, v):
+            return mx.fast.scaled_dot_product_attention(q, k, v, scale=scale, mask="causal")
+
+        def blocked(q, k, v):
+            return olmicro.blocked_attention(q, k, v, scale, block=128)
+
+        out, grads = mx.vjp(blocked, xs, [dy])
+        ref, expected = mx.vjp(direct, xs, [dy])
+        for a, b in zip(out + grads, ref + expected, strict=True):
+            self.assertTrue(mx.allclose(a, b, atol=2e-5, rtol=1e-4).item())
+
+    def test_long_delta_matches_independent_head_gradients(self):
+        mx.random.seed(72)
+        shape = (1, 8193, 3, 32)
+        xs = [mx.random.normal(shape) * 0.05 for _ in range(3)]
+        xs.extend([mx.full(shape[:3], -0.05), mx.full(shape[:3], 0.5)])
+        dy = mx.random.normal(shape)
+        _, grads = mx.vjp(olmicro.chunk_delta, xs, [dy])
+        for i in range(3):
+            head = [x[:, :, i : i + 1] for x in xs]
+            _, expected = mx.vjp(olmicro.chunk_delta, head, [dy[:, :, i : i + 1]])
+            for a, b in zip(grads, expected, strict=True):
+                self.assertTrue(mx.allclose(a[:, :, i : i + 1], b, atol=1e-5).item())
+
+    def test_window_loss_respects_sparse_next_token_positions(self):
+        from dramatist.training.loss import window_loss
+
+        model = self.small_model()
+        ids = np.arange(128, dtype=np.int32)
+        pos = np.array([49, 50, 88, 126], dtype=np.int32)
+        logits = model(mx.array(ids)[None])[0, mx.array(pos)]
+        expected = nn.losses.cross_entropy(logits, mx.array(ids[pos + 1]), reduction="sum")
+        self.assertAlmostEqual(window_loss(model, [(ids, pos)]).item(), expected.item(), places=4)
+
+    def test_window_checkpoints_match_standard_backbone(self):
+        mx.random.seed(73)
+        args = replace(self.small_model().args, linear_num_key_heads=4, linear_num_value_heads=4)
+        model = olmicro.Model(args)
+        model.train()
+        ids = mx.random.randint(0, args.vocab_size, (1, 259))
+        dy = mx.random.normal((1, 259, args.hidden_size))
+
+        def compare(window):
+            def objective(backbone):
+                return (backbone(ids, window=window) * dy).sum()
+
+            loss, grads = nn.value_and_grad(model.model, objective)(model.model)
+            return loss.item(), dict(tree_flatten(grads))
+
+        for dtype, tolerance in ((mx.float32, 1e-4), (mx.bfloat16, 0.02)):
+            model.set_dtype(dtype)
+            ref, expected = compare(False)
+            loss, grads = compare(True)
+            self.assertAlmostEqual(loss, ref, delta=1e-3)
+            self.assertEqual(grads.keys(), expected.keys())
+            for name, grad in grads.items():
+                a = grad.astype(mx.float32)
+                b = expected[name].astype(mx.float32)
+                relative = mx.linalg.norm(a - b) / mx.maximum(mx.linalg.norm(b), 1e-6)
+                self.assertLess(relative.item(), tolerance, (dtype, name))
 
     def test_batched_windows(self):
         # Small model, real Olmicro head width. Unequal right padding, more

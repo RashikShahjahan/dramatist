@@ -4,7 +4,9 @@ The [character brief](one.md) defines One's temperament and senses.
 The [continuous runner](../experiments/one/README.md#continuous-sft-collection)
 implements collection, recovery, filtering and export. The snapshot runner
 remains available for short trajectories. The measurements below come from
-offline replay. Live qualification, GPU training and serving remain open.
+offline replay. The [Mac trainer](../experiments/one/README.md#train-on-apple-silicon)
+has completed two consecutive synthetic updates and reproduced validation
+loss after reload. Live qualification, pilot training and serving remain open.
 
 A life begins once. Sol explores until a window fills, then continues
 with the same graph, browser and emotional state. Olmicro learns from the
@@ -372,6 +374,7 @@ pilot. Decide production scale from these measurements.
    and [lineage filter](../experiments/one/publish.py). Qualify live workers
    and measure costs before collecting a pilot.
 3. Use the [One reader](../dramatist/training/one.py) for pre-split windows.
-   Integrate the GPU trainer and run a 64K update and reload on qualification data.
+   Run the [Mac trainer](../experiments/one/train_mac.py) with `--smoke`
+   to check a 64K update and reload on qualification data.
 4. Connect student inference to the same loop. Qualify rollover, caches,
    restart and memory probes before launching the pilot population.
